@@ -520,8 +520,8 @@ impl App {
             ui.spacing_mut().item_spacing.y = 10.0;
             if self.trans_l3_open {
                 let col_w = (ui.available_width() - 18.0) / 4.0;
-                ui.horizontal(|ui| {
-                    ui.set_height(36.0);
+                let bar_w = ui.available_width();
+                ui.allocate_ui_with_layout(vec2(bar_w, 36.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     if ui.small_button("<").clicked() && choice > 0 {
                         self.sel_in = Some(transitions[choice - 1].1);
                     }
@@ -567,8 +567,10 @@ impl App {
                         }
                     });
                 });
-                ui.add_space(10.0);
-                self.transition_l3_toolbar(ui, i, s, e, editable);
+                ui.add_space(8.0);
+                ui.allocate_ui_with_layout(vec2(bar_w, 36.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                    self.transition_l3_toolbar(ui, i, s, e, editable);
+                });
                 ui.add_space(8.0);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
