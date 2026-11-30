@@ -82,9 +82,10 @@ def panel_bounds(im):
     return max(0, y0), min(h, y1)
 
 y0, y1 = panel_bounds(l1)
-cx = (280 + iw - 8) // 2
-half = (y1 - y0) // 2
-crop_sq = l1.crop((cx - half, y0, cx + half, y1))
+panel = l1.crop((280, y0, iw - 8, y1))
+side = max(panel.width, panel.height)
+crop_sq = Image.new("RGB", (side, side), (35, 36, 40))
+crop_sq.paste(panel, ((side - panel.width) // 2, (side - panel.height) // 2))
 out1 = os.path.join(store, "mixstudio-crop-nivel1.png")
 crop_sq.save(out1)
 print(f"wrote {out1} {crop_sq.size}")
