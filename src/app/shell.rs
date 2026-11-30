@@ -80,6 +80,9 @@ impl App {
           self.trans_l3_open = false;
           self.trans_curves_open = false;
           self.auto_track = None;
+          for t in &mut self.mix.tracks {
+            t.stem_view = 0;
+          }
           self.scroll = s - 40.0;
           self.ppb = 7.5;
           self.seek((s + e) * 0.5);
@@ -95,11 +98,14 @@ impl App {
           self.tab = Tab::Transition;
           self.trans_stems_open = true;
           self.trans_l3_open = false;
-          self.trans_curves_open = false;
+          self.trans_curves_open = true;
           self.seed_transition_demo_automation(o, i, s, e);
           self.auto_track = Some(i);
           self.auto_param = 2;
           self.auto_solo = false;
+          for t in &mut self.mix.tracks {
+            t.stem_view = 0;
+          }
           self.scroll = s - 40.0;
           self.ppb = 7.5;
           self.seek((s + e) * 0.5);
@@ -236,8 +242,8 @@ impl App {
         Margin {
           left: 14.0,
           right: 16.0,
-          top: 12.0,
-          bottom: 12.0,
+          top: 6.0,
+          bottom: 4.0,
         }
       } else {
         Margin::symmetric(12.0, 8.0)

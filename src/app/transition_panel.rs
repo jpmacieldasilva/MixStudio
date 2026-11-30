@@ -6,6 +6,8 @@ use eframe::egui::{self, vec2};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static TRANSITION_PANEL_DRAWS: AtomicU64 = AtomicU64::new(0);
+static TRANSITION_PANEL_MEASURED_H: std::sync::atomic::AtomicU32 =
+    std::sync::atomic::AtomicU32::new(0);
 
 pub(super) fn transition_panel_draw_count() -> u64 {
     TRANSITION_PANEL_DRAWS.load(Ordering::Relaxed)
@@ -106,22 +108,38 @@ impl App {
         });
     }
 
-    fn preset_segmented_pick(&self, ui: &mut egui::Ui, current: Preset, editable: bool) -> Option<Preset> {
+    fn preset_segmented_pick(
+        &self,
+        ui: &mut egui::Ui,
+        current: Preset,
+        editable: bool,
+        strip_w: f32,
+    ) -> Option<Preset> {
         let mut picked = None;
+        let n = Preset::ALL.len() as f32;
+        let seg_w = ((strip_w - 6.0) / n).max(52.0);
         egui::Frame::none()
             .fill(CTRL_FILL)
             .rounding(9.0)
-            .inner_margin(egui::Margin::symmetric(3.0, 3.0))
+            .inner_margin(egui::Margin { left: 3.0, right: 3.0, top: 0.0, bottom: 0.0 })
             .show(ui, |ui| {
+                ui.set_width(strip_w);
+                ui.set_height(44.0);
                 ui.horizontal(|ui| {
                     ui.spacing_mut().item_spacing.x = 0.0;
                     for p in Preset::ALL {
                         let on = current == p;
                         let r = ui.add(
-                            egui::Button::new(egui::RichText::new(p.name()).size(14.0).color(if on { TXT } else { DIM }))
-                                .fill(if on { preset_seg_on() } else { C::TRANSPARENT })
-                                .stroke(Stroke::NONE)
-                                .min_size(vec2(0.0, 44.0)),
+                            egui::Button::new(
+                                egui::RichText::new(p.name())
+                                    .size(14.0)
+                                    .strong()
+                                    .color(if on { TXT } else { DIM }),
+                            )
+                            .fill(if on { preset_seg_on() } else { C::TRANSPARENT })
+                            .stroke(Stroke::NONE)
+                            .rounding(9.0)
+                            .min_size(vec2(seg_w, 44.0)),
                         );
                         if editable && r.clicked() && !on {
                             picked = Some(p);
@@ -130,6 +148,24 @@ impl App {
                 });
             });
         picked
+    }
+
+    fn transition_l1_keyline(&self, ui: &mut egui::Ui, o: usize, i: usize) {
+        let (_, col, lab) = crate::automix::rate(&self.ao_item(o), &self.ao_item(i));
+        let pct = (self.mix.tracks[i].bpm / self.mix.tracks[o].bpm - 1.0) * 100.0;
+        ui.horizontal(|ui| {
+            ui.set_height(22.0);
+            chip(ui, self.mix.tracks[o].key.clone(), key_col(&self.mix.tracks[o].key));
+            ui.label(egui::RichText::new("->").color(DIM));
+            chip(ui, self.mix.tracks[i].key.clone(), key_col(&self.mix.tracks[i].key));
+            let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+            ui.painter().circle_filled(r.center(), 3.5, compat_col(col));
+            ui.label(
+                egui::RichText::new(format!("{lab} {:+.1}%", pct))
+                    .size(11.5)
+                    .color(DIM),
+            );
+        });
     }
 
     fn length_segmented_pick(&self, ui: &mut egui::Ui, bars: u32, editable: bool) -> Option<u32> {
@@ -416,68 +452,83 @@ impl App {
             }
 
             if self.trans_l3_open {
-                ui.columns(4, |cols| {
-                    cols[0].vertical(|ui| {
-                        ui.label(egui::RichText::new("OVERLAP").size(10.0).color(MUTED).strong());
-                        self.transition_gain_row(ui, o, "Gain A");
-                        self.transition_gain_row(ui, i, "Gain B");
-                        let mut prot = self.mix.tracks[i].trans.locked;
-                        if ui.checkbox(&mut prot, "Protect").changed() {
-                            self.set_transition_protection(i, prot);
-                        }
-                    });
-                    cols[1].vertical(|ui| {
-                        ui.label(egui::RichText::new("BEATMATCH").size(10.0).color(MUTED).strong());
-                        self.beatmatch_ui(ui, false);
-                        if ui.link("Compare").clicked() {
-                            self.open_comparison(i);
-                        }
-                        if ui.link("Beatgrid B").clicked() {
-                            self.sel = Some(i);
-                            self.tab = Tab::Grid;
-                        }
-                        if ui.link("Zoom to Overlap").clicked() {
-                            self.scroll = s - 4.0;
-                            self.ppb = (self.timeline_rect.width() / (e - s + 8.0) as f32).clamp(2.0, 32.0);
-                            self.follow = false;
-                            self.seek((s + e) * 0.5);
-                        }
-                    });
-                    cols[2].vertical(|ui| {
-                        ui.label(egui::RichText::new("HARMONY").size(10.0).color(MUTED).strong());
-                        self.harmony_ui(ui, o, i);
-                    });
-                    cols[3].vertical(|ui| {
-                        ui.label(egui::RichText::new("VOLUME AUTOMATION").size(10.0).color(MUTED).strong());
-                        ui.horizontal(|ui| {
-                            ui.selectable_value(&mut self.tc_side, 0, "Outgoing");
-                            ui.selectable_value(&mut self.tc_side, 1, "Incoming");
+                let col_w = (ui.available_width() - 18.0) / 4.0;
+                ui.horizontal_top(|ui| {
+                    ui.spacing_mut().item_spacing.x = 6.0;
+                    for (title, body) in [
+                        ("OVERLAP", 0usize),
+                        ("BEATMATCH", 1),
+                        ("HARMONY", 2),
+                        ("VOLUME AUTOMATION", 3),
+                    ] {
+                        ui.vertical(|ui| {
+                            ui.set_width(col_w);
+                            ui.label(egui::RichText::new(title).size(10.0).color(MUTED).strong());
+                            match body {
+                                0 => {
+                                    self.transition_gain_row(ui, o, "Gain A");
+                                    self.transition_gain_row(ui, i, "Gain B");
+                                    let mut prot = self.mix.tracks[i].trans.locked;
+                                    if ui.checkbox(&mut prot, "Protect").changed() {
+                                        self.set_transition_protection(i, prot);
+                                    }
+                                }
+                                1 => {
+                                    self.beatmatch_ui(ui, false);
+                                    if ui.link("Compare").clicked() {
+                                        self.open_comparison(i);
+                                    }
+                                    if ui.link("Beatgrid B").clicked() {
+                                        self.sel = Some(i);
+                                        self.tab = Tab::Grid;
+                                    }
+                                    if ui.link("Zoom to Overlap").clicked() {
+                                        self.scroll = s - 4.0;
+                                        self.ppb = (self.timeline_rect.width() / (e - s + 8.0) as f32).clamp(2.0, 32.0);
+                                        self.follow = false;
+                                        self.seek((s + e) * 0.5);
+                                    }
+                                }
+                                2 => self.harmony_ui(ui, o, i),
+                                _ => {
+                                    ui.horizontal(|ui| {
+                                        ui.selectable_value(&mut self.tc_side, 0, "Outgoing");
+                                        ui.selectable_value(&mut self.tc_side, 1, "Incoming");
+                                    });
+                                    if ui.link("Reset to preset").clicked() {
+                                        self.snapshot();
+                                        let t = &mut self.mix.tracks[i].trans;
+                                        t.curve_out.clear();
+                                        t.curve_in.clear();
+                                    }
+                                    if ui.link("Reset Curves").clicked() {
+                                        self.snapshot();
+                                        let t = &mut self.mix.tracks[i].trans;
+                                        t.curve_out.clear();
+                                        t.curve_in.clear();
+                                    }
+                                    if ui.link("Close curves").clicked() {
+                                        self.trans_curves_open = false;
+                                    }
+                                }
+                            }
                         });
-                        if ui.link("Reset to preset").clicked() {
-                            self.snapshot();
-                            let t = &mut self.mix.tracks[i].trans;
-                            t.curve_out.clear();
-                            t.curve_in.clear();
-                        }
-                        if ui.link("Reset Curves").clicked() {
-                            self.snapshot();
-                            let t = &mut self.mix.tracks[i].trans;
-                            t.curve_out.clear();
-                            t.curve_in.clear();
-                        }
-                        if ui.link("Close curves").clicked() {
-                            self.trans_curves_open = false;
-                        }
-                    });
+                    }
                 });
             } else if self.trans_stems_open {
+                self.transition_compact_bar(ui, i, o, s, e, editable);
                 self.transition_stems_grid(ui, i, editable, stems_ready);
             } else {
                 let preset = self.mix.tracks[i].trans.preset;
-                ui.horizontal_top(|ui| {
+                let play_w = 152.0;
+                self.transition_l1_keyline(ui, o, i);
+                ui.add_space(4.0);
+                ui.horizontal(|ui| {
+                    ui.set_height(50.0);
+                    let strip_w = (ui.available_width() - play_w - 6.0).max(200.0);
                     ui.scope(|ui| {
-                        ui.set_min_height(44.0);
-                        if let Some(p) = self.preset_segmented_pick(ui, preset, editable) {
+                        ui.set_width(strip_w);
+                        if let Some(p) = self.preset_segmented_pick(ui, preset, editable, strip_w) {
                             self.snapshot();
                             let t = &mut self.mix.tracks[i].trans;
                             t.preset = p;
@@ -496,23 +547,29 @@ impl App {
                                 self.stop_transition_audition();
                             }
                         }
+                        if self.paint_chevron(ui, false).on_hover_text("Level 3").clicked() {
+                            self.trans_l3_open = true;
+                            self.trans_stems_open = false;
+                            self.trans_curves_open = true;
+                        }
                         if self.play_transition_button(ui, false).clicked() {
                             self.start_transition_audition(i, 3, self.transition_repeat);
                         }
                     });
                 });
-                ui.set_min_height(30.0);
+                ui.add_space(4.0);
                 ui.horizontal(|ui| {
+                    ui.set_height(30.0);
                     let bars = ((e - s) / 4.0).round() as u32;
                     if let Some(b) = self.length_segmented_pick(ui, bars, !self.arrangement_locked()) {
                         self.snapshot();
                         self.mix.shift_logical_transition(i, (e - s) - b as f64 * 4.0, true);
                     }
-                    ui.add_space(12.0);
+                    ui.add_space(8.0);
                     let mut ratio = self.mix.tracks[i].trans.ratio;
                     ui.label(egui::RichText::new("Beat ratio").size(12.0).color(DIM));
                     egui::ComboBox::from_id_salt("tp_ratio_l1")
-                        .width(120.0)
+                        .width(112.0)
                         .selected_text(self.beat_ratio_label(i, ratio))
                         .show_ui(ui, |ui| {
                             for (k, (name, _)) in crate::model::RATIOS.iter().enumerate() {
@@ -556,23 +613,21 @@ impl App {
                         self.trans_l3_open = false;
                     }
                     stems_row.on_hover_text("Open stem mix (level 2)");
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if self.paint_chevron(ui, false).on_hover_text("Level 3 detail").clicked() {
-                            self.trans_l3_open = true;
-                            self.trans_stems_open = false;
-                            self.trans_curves_open = true;
-                        }
-                    });
                 });
             }
         });
+        TRANSITION_PANEL_MEASURED_H.store((ui.min_rect().height() * 10.0) as u32, Ordering::Relaxed);
         if self.trans_curves_open && self.trans_l3_open {
             self.trans_curves_ui(ui, i);
         }
         self.mix.sync_transition(i);
     }
 
+    pub(super) fn transition_panel_measured_height(&self) -> f32 {
+        TRANSITION_PANEL_MEASURED_H.load(Ordering::Relaxed) as f32 / 10.0
+    }
+
     pub(super) fn should_draw_transition_overlap_curves(&self) -> bool {
-        self.tab == Tab::Transition && (self.trans_l3_open || self.trans_curves_open)
+        self.tab == Tab::Transition && (self.trans_l3_open || self.trans_curves_open || self.trans_stems_open)
     }
 }

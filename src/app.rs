@@ -1147,6 +1147,7 @@ impl App {
             "inspector_h_l1": 164.0,
             "inspector_h_l2": 184.0,
             "inspector_h_l3": 236.0,
+            "inspector_measured_h": self.transition_panel_measured_height(),
             "transition_panel_draws": transition_panel::transition_panel_draw_count(),
             "demo_shell_pinned": self.demo_shell_pinned,
             "library_side_tab": self.library_ui.side_tab,
@@ -1267,14 +1268,11 @@ impl App {
         let mr = ui.interact(mini, ui.id().with("mini"), Sense::click_and_drag());
         if let Some(pp) = mr.interact_pointer_pos() { if mr.dragged() || mr.clicked() { self.scroll = (((pp.x - mini.left() - 10.0) / mw) as f64 * len - (tl_w / ppb) as f64 / 2.0).clamp(-16.0, len); self.follow = false; } }
 
-        const TRANS_STRIP_H: f32 = 22.0;
         let mut y = ruler.bottom();
         let mut rows = vec![];
-        let deck_h = ((area.bottom() - y - 2.0 * SAMPLE_H - TEMPO_H - TRANS_STRIP_H) / 2.0).clamp(96.0, 230.0) * if self.vzoom { 1.8 } else { 1.0 };
+        let deck_h = ((area.bottom() - y - 2.0 * SAMPLE_H - TEMPO_H) / 2.0).clamp(96.0, 230.0) * if self.vzoom { 1.8 } else { 1.0 };
         rows.push((0usize, Rect::from_min_max(pos2(area.left(), y), pos2(area.right(), y + deck_h))));
         y += deck_h;
-        let trans_strip = Rect::from_min_max(pos2(area.left(), y), pos2(area.right(), y + TRANS_STRIP_H));
-        y += TRANS_STRIP_H;
         rows.push((1usize, Rect::from_min_max(pos2(area.left(), y), pos2(area.right(), y + deck_h))));
         y += deck_h;
         for (lane, h) in [(2usize, SAMPLE_H), (3, SAMPLE_H), (4, TEMPO_H)] {
@@ -1290,16 +1288,6 @@ impl App {
             p.rect_filled(*r, 0.0, if *lane < 2 { BG_WELL } else { C::from_rgb(28, 29, 33) });
             p.line_segment([r.left_bottom(), r.right_bottom()], Stroke::new(1.0_f32, LINE));
         }
-        p.rect_filled(trans_strip, 0.0, C::from_rgb(26, 27, 30));
-        p.line_segment([trans_strip.left_bottom(), trans_strip.right_bottom()], Stroke::new(1.0_f32, LINE));
-        p.line_segment([trans_strip.left_top(), trans_strip.right_top()], Stroke::new(1.0_f32, LINE));
-        p.text(
-            pos2(area.left() + tl_x0 * 0.5, trans_strip.center().y),
-            Align2::CENTER_CENTER,
-            "Transitions",
-            FontId::proportional(11.0),
-            MUTED,
-        );
         // empty-area click = seek (registered first so clips on top win)
         let bg = ui.interact(tlrect, ui.id().with("tlbg"), Sense::click_and_drag());
         // bar grid on tracks (behind clips) — ms.js opacities per bar phase
@@ -1382,6 +1370,10 @@ impl App {
         let trans = self.mix.logical_transitions();
         let fragment_trans=self.mix.transitions();
         let (d1, d2) = (rows[0].1, rows[1].1);
+        let trans_strip = Rect::from_center_size(
+            pos2((tl_x0 + area.right()) * 0.5, d1.bottom()),
+            vec2((area.right() - tl_x0).max(1.0), 20.0),
+        );
         let mut clicked_clip: Option<(usize, f64, u8)> = None;
         let mut stem_edit=None;
         let mut stem_act: Option<(usize, u8, usize, f64)> = None;
@@ -1476,7 +1468,7 @@ impl App {
             overlap.dedup_by(|a,b|a.0==b.0 && a.1==b.1 && a.2==b.2);
             let partner = |o: &(f64, f64, bool, usize)| -> usize { if o.2 { o.3 } else { fragment_trans.iter().find(|x| x.1 == ti).map(|x| x.0).unwrap_or(ti) } };
             let my_stems = self.stems.get(&t.path);
-            let overlay_bands = self.tab == Tab::Transition && !self.trans_l3_open;
+            let overlay_bands = self.tab == Tab::Transition;
             let tstyle = self.mix.trans_stem_style; let tsc = |k: usize| { let c = STEM[k]; match tstyle { 1 => C::from_rgb(c.r() / 2 + 40, c.g() / 2 + 40, c.b() / 2 + 40), 2 => C::from_rgb(255 - c.r(), 255 - c.g(), 255 - c.b()), _ => c } };
             let grid = t.grid();
             let wave_step = if ppb < 12.0 { 2.0_f32 } else if ppb < 24.0 { 1.5_f32 } else { 1.0_f32 };

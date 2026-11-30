@@ -50,9 +50,7 @@ impl App {
                 });
             });
         ui.add_space(6.0);
-        if self.tab == Tab::Transition {
-            self.studio_mix_nav(ui);
-        } else if tab == 0 {
+        if self.tab == Tab::Transition || tab == 0 {
             self.studio_track_picker(ui);
         } else {
             self.studio_mix_nav(ui);
