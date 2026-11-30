@@ -425,17 +425,16 @@ impl App {
             ui.vertical(|ui| {
                 ui.set_width(grid_w);
                 ui.spacing_mut().item_spacing.y = 10.0;
-                ui.horizontal(|ui| {
-                    ui.spacing_mut().item_spacing.x = 10.0;
-                    for col_stems in [[0usize, 1], [2, 3]] {
-                        ui.allocate_ui_with_layout(vec2(col_w, 70.0), egui::Layout::top_down(egui::Align::LEFT), |col| {
-                            col.spacing_mut().item_spacing.y = 10.0;
-                            for &k in &col_stems {
-                                self.transition_stem_mode_row(col, k, editable, &mut stems);
-                            }
-                        });
-                    }
-                });
+                for row in [[0usize, 1], [2, 3]] {
+                    ui.horizontal(|ui| {
+                        ui.spacing_mut().item_spacing.x = 10.0;
+                        for &k in &row {
+                            ui.allocate_ui_with_layout(vec2(col_w, 30.0), egui::Layout::left_to_right(egui::Align::Center), |cell| {
+                                self.transition_stem_mode_row(cell, k, editable, &mut stems);
+                            });
+                        }
+                    });
+                }
             });
         });
         if stems != self.mix.tracks[i].trans.stems {
@@ -568,8 +567,9 @@ impl App {
                         }
                     });
                 });
+                ui.add_space(10.0);
                 self.transition_l3_toolbar(ui, i, s, e, editable);
-                ui.add_space(6.0);
+                ui.add_space(8.0);
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     for (title, body) in [

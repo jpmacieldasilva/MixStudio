@@ -1546,9 +1546,10 @@ impl App {
                     let pk = peak[k] as f32 / 255.0;
                     (rms * 0.72 + pk * 0.28).clamp(0.0, 1.0)
                 };
+                let third = amp / 3.0;
                 let lo_a = (mix(0) * amp).min(amp);
                 let mid_a = (mix(1) * amp * 0.70).min(amp * 0.70);
-                let hi_a = (mix(2) * amp * 0.35).min(amp * 0.35);
+                let hi_a = (mix(2) * third).min(third);
                 let bands = [lo_a, mid_a, hi_a];
                 for (k, a) in bands.into_iter().enumerate() {
                     band_top[k].push(pos2(x, cy - a));
@@ -1658,7 +1659,7 @@ impl App {
             if overlay_bands && t.stem_view == 0 {
                 paint_band_fill(&tp, &band_top[0], &band_bot[0], wave_low());
                 paint_band_fill(&tp, &band_top[1], &band_bot[1], wave_mid());
-                paint_band_fill(&tp, &band_top[2], &band_bot[2], wave_hi());
+                paint_band_fill(&tp, &band_top[2], &band_bot[2], C::from_rgba_unmultiplied(236, 240, 246, 180));
             }
             if !sample && self.sel_in.is_some() && self.should_draw_transition_overlap_curves() {
                 for o in &overlap {
