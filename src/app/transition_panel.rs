@@ -280,8 +280,7 @@ impl App {
     }
 
     fn transition_compact_bar(&mut self, ui: &mut egui::Ui, i: usize, _o: usize, s: f64, e: f64, editable: bool) {
-        ui.set_height(40.0);
-        ui.horizontal(|ui| {
+        ui.allocate_ui_with_layout(vec2(ui.available_width(), 40.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
             ui.spacing_mut().item_spacing.x = 6.0;
             let preset = self.mix.tracks[i].trans.preset;
             egui::ComboBox::from_id_salt("tp_preset_menu")
@@ -359,6 +358,7 @@ impl App {
                     self.trans_stems_open = true;
                 }
             });
+        });
         });
     }
 
@@ -453,14 +453,16 @@ impl App {
         ui.set_min_height(panel_h);
         ui.set_max_height(panel_h);
 
+        let v_pad = if self.trans_stems_open { 8.0 } else { 12.0 };
         egui::Frame::none()
             .inner_margin(egui::Margin {
                 left: 0.0,
                 right: 0.0,
-                top: 12.0,
-                bottom: 12.0,
+                top: v_pad,
+                bottom: v_pad,
             })
             .show(ui, |ui| {
+                ui.set_max_height(panel_h - v_pad * 2.0);
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
             if self.trans_l3_open {
@@ -655,7 +657,7 @@ impl App {
             }
         });
         });
-        TRANSITION_PANEL_MEASURED_H.store((ui.min_rect().height() * 10.0) as u32, Ordering::Relaxed);
+        TRANSITION_PANEL_MEASURED_H.store((panel_h * 10.0) as u32, Ordering::Relaxed);
         self.mix.sync_transition(i);
     }
 
