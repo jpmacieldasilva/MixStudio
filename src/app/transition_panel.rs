@@ -281,10 +281,10 @@ impl App {
 
     fn transition_compact_bar(&mut self, ui: &mut egui::Ui, i: usize, _o: usize, s: f64, e: f64, editable: bool) {
         ui.allocate_ui_with_layout(vec2(ui.available_width(), 40.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-            ui.spacing_mut().item_spacing.x = 6.0;
+            ui.spacing_mut().item_spacing.x = 4.0;
             let preset = self.mix.tracks[i].trans.preset;
             egui::ComboBox::from_id_salt("tp_preset_menu")
-                .width(120.0)
+                .width(100.0)
                 .selected_text(preset.name())
                 .show_ui(ui, |ui| {
                     for p in Preset::ALL {
@@ -304,7 +304,7 @@ impl App {
                 });
             let bars = ((e - s) / 4.0).round() as u32;
             egui::ComboBox::from_id_salt("tp_len_menu")
-                .width(88.0)
+                .width(72.0)
                 .selected_text(format!("{bars} bars"))
                 .show_ui(ui, |ui| {
                     for b in [4u32, 8, 16, 32] {
@@ -317,7 +317,7 @@ impl App {
             let mut ratio = self.mix.tracks[i].trans.ratio;
             let ratio_lbl = self.beat_ratio_label(i, ratio);
             egui::ComboBox::from_id_salt("tp_ratio_menu")
-                .width(110.0)
+                .width(92.0)
                 .selected_text(ratio_lbl)
                 .show_ui(ui, |ui| {
                     for (k, (name, _)) in crate::model::RATIOS.iter().enumerate() {
@@ -424,7 +424,7 @@ impl App {
             });
             let col_w = ((ui.available_width() - 130.0 - 10.0) / 2.0).max(100.0);
             ui.horizontal(|ui| {
-                ui.spacing_mut().item_spacing.x = 10.0);
+                ui.spacing_mut().item_spacing.x = 10.0;
                 for pair in [0usize, 2] {
                     ui.allocate_ui_with_layout(vec2(col_w, 102.0), egui::Layout::top_down(egui::Align::LEFT), |col| {
                         col.spacing_mut().item_spacing.y = 10.0;
