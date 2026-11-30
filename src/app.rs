@@ -868,6 +868,36 @@ impl App {
                             self.trans_l3_open = false;
                         }
                     }
+                    if self.tab == Tab::Transition && self.trans_stems_open {
+                        egui::Frame::none()
+                            .fill(CTRL_FILL)
+                            .rounding(6.0)
+                            .inner_margin(egui::Margin::symmetric(3.0, 1.0))
+                            .show(ui, |ui| {
+                                ui.horizontal(|ui| {
+                                    ui.spacing_mut().item_spacing.x = 2.0;
+                                    for (k, n) in crate::model::AUTO_PARAMS
+                                        .iter()
+                                        .enumerate()
+                                        .map(|(k, n)| (k as u8, *n))
+                                        .chain([(5u8, "Solo")])
+                                    {
+                                        let on = if k == 5 {
+                                            self.auto_solo
+                                        } else {
+                                            self.auto_param == k as usize
+                                        };
+                                        if theme::seg_button(ui, n, on).clicked() {
+                                            if k == 5 {
+                                                self.auto_solo = !self.auto_solo;
+                                            } else {
+                                                self.auto_param = k as usize;
+                                            }
+                                        }
+                                    }
+                                });
+                            });
+                    }
                     for (v, lab) in [(0u8, "1"), (1, "2"), (2, "4")] {
                         if theme::seg_button(ui, lab, sv == v)
                             .on_hover_text(match v {
@@ -1373,7 +1403,7 @@ impl App {
         let (d1, d2) = (rows[0].1, rows[1].1);
         let trans_strip = Rect::from_center_size(
             pos2((tl_x0 + area.right()) * 0.5, d1.bottom()),
-            vec2((area.right() - tl_x0).max(1.0), 20.0),
+            vec2((area.right() - tl_x0).max(1.0), 24.0),
         );
         let mut clicked_clip: Option<(usize, f64, u8)> = None;
         let mut stem_edit=None;
@@ -1453,6 +1483,21 @@ impl App {
                 }
             }
             let wave = Rect::from_min_max(pos2(cr.left() + 1.0, tr.bottom() + 1.0), pos2(cr.right() - 1.0, cr.bottom() - 2.0));
+            let mut overlap: Vec<(f64, f64, bool, usize)> = fragment_trans.iter().filter(|x| x.0 == ti || x.1 == ti).map(|x| (x.2, x.3, x.0 == ti, x.1)).collect();
+            overlap.dedup_by(|a,b|a.0==b.0 && a.1==b.1 && a.2==b.2);
+            if !sample {
+                for o in &overlap {
+                    let x0 = bx(o.0).max(vis.left());
+                    let x1 = bx(o.1).min(vis.right());
+                    if x1 > x0 + 1.0 {
+                        tp.rect_filled(
+                            Rect::from_min_max(pos2(x0, wave.top()), pos2(x1, wave.bottom())),
+                            0.0,
+                            C::from_rgba_unmultiplied(255, 255, 255, 10),
+                        );
+                    }
+                }
+            }
             let cps = an.peak_sr as f64 / PEAK_HOP as f64;
             let cy = wave.center().y;
             let amp = ((cr.height() - title_h - 14.0) / 2.0).max(3.0);
@@ -1502,16 +1547,14 @@ impl App {
                     (rms * 0.72 + pk * 0.28).clamp(0.0, 1.0)
                 };
                 let lo_a = (mix(0) * amp).min(amp);
-                let mid_a = (mix(1) * amp).min(lo_a * 0.82).min(amp * 0.88);
-                let hi_a = (mix(2) * amp * 0.4).min(lo_a * 0.48).min(amp * 0.32);
+                let mid_a = (mix(1) * amp * 0.70).min(amp * 0.70);
+                let hi_a = (mix(2) * amp * 0.35).min(amp * 0.35);
                 let bands = [lo_a, mid_a, hi_a];
                 for (k, a) in bands.into_iter().enumerate() {
                     band_top[k].push(pos2(x, cy - a));
                     band_bot[k].push(pos2(x, cy + a));
                 }
             };
-            let mut overlap: Vec<(f64, f64, bool, usize)> = fragment_trans.iter().filter(|x| x.0 == ti || x.1 == ti).map(|x| (x.2, x.3, x.0 == ti, x.1)).collect();
-            overlap.dedup_by(|a,b|a.0==b.0 && a.1==b.1 && a.2==b.2);
             let partner = |o: &(f64, f64, bool, usize)| -> usize { if o.2 { o.3 } else { fragment_trans.iter().find(|x| x.1 == ti).map(|x| x.0).unwrap_or(ti) } };
             let my_stems = self.stems.get(&t.path);
             let overlay_bands = self.tab == Tab::Transition;
@@ -1702,6 +1745,8 @@ impl App {
                 None
             };
             let auto_surface = (self.auto_track == Some(ti) || trans_pair.is_some_and(|(o, inc)| ti == o || ti == inc)) && t.stem_view == 0;
+            let auto_chips_in_clip =
+                !(self.tab == Tab::Transition && self.trans_stems_open && trans_pair.is_some());
             if auto_surface {
                 let h = wave.height(); let ap = self.auto_param;
                 let y_of = |k: usize, v: f32| if k == 0 { wave.bottom() - v * h } else { wave.center().y - v * h / 2.0 };
@@ -1734,28 +1779,52 @@ impl App {
                                 tp.circle_stroke(c, 4.0, Stroke::new(1.0_f32, C::BLACK));
                             }
                         }
+                        if trans_curve {
+                            if let Some(p) = pts.first() {
+                                let c = pos2(bx(t.start_beat + p.0), y_of(k, p.1));
+                                if vis.contains(c) {
+                                    tp.text(
+                                        pos2(c.x + 6.0, c.y - 8.0),
+                                        Align2::LEFT_BOTTOM,
+                                        crate::model::AUTO_PARAMS[ap],
+                                        FontId::proportional(10.0),
+                                        C::WHITE,
+                                    );
+                                }
+                            }
+                        }
                     }
                 }
-                // parameter chips + solo
-                let mut x = vis.left() + 4.0;
-                for (k, n) in crate::model::AUTO_PARAMS.iter().enumerate().map(|(k, n)| (k as u8, *n)).chain([(5u8, "Solo")]) {
-                    let w = 7.0 + 5.5 * n.len() as f32; let r = Rect::from_min_size(pos2(x, wave.top() + 2.0), vec2(w, 13.0)); x += w + 3.0;
-                    let on = if k == 5 { self.auto_solo } else { ap == k as usize };
-                    let chip_col = if trans_curve && on && k != 5 { C::WHITE } else if on { if k == 5 { ACCENT } else { cols[k as usize] } } else { C::from_rgba_unmultiplied(20, 20, 24, 220) };
-                    tp.rect_filled(r, 3.0, chip_col);
-                    tp.text(
-                        r.center(),
-                        Align2::CENTER_CENTER,
-                        n,
-                        FontId::proportional(9.0),
-                        if on { if trans_curve && k != 5 { C::BLACK } else { C::BLACK } } else { TXT },
-                    );
-                    if ui.interact(r, ui.id().with(("ap", ti, k)), Sense::click()).clicked() {
-                        auto_act = Some((ti, 110 + k, 0.0, 0.0));
+                if auto_chips_in_clip {
+                    let mut x = vis.left() + 4.0;
+                    for (k, n) in crate::model::AUTO_PARAMS.iter().enumerate().map(|(k, n)| (k as u8, *n)).chain([(5u8, "Solo")]) {
+                        let w = 7.0 + 5.5 * n.len() as f32;
+                        let r = Rect::from_min_size(pos2(x, wave.top() + 2.0), vec2(w, 13.0));
+                        x += w + 3.0;
+                        let on = if k == 5 { self.auto_solo } else { ap == k as usize };
+                        let chip_col = if trans_curve && on && k != 5 {
+                            C::WHITE
+                        } else if on {
+                            if k == 5 { ACCENT } else { cols[k as usize] }
+                        } else {
+                            C::from_rgba_unmultiplied(20, 20, 24, 220)
+                        };
+                        tp.rect_filled(r, 3.0, chip_col);
+                        tp.text(
+                            r.center(),
+                            Align2::CENTER_CENTER,
+                            n,
+                            FontId::proportional(9.0),
+                            if on { C::BLACK } else { TXT },
+                        );
+                        if ui.interact(r, ui.id().with(("ap", ti, k)), Sense::click()).clicked() {
+                            auto_act = Some((ti, 110 + k, 0.0, 0.0));
+                        }
                     }
                 }
-                if self.auto_track == Some(ti) {
-                    let area_r = Rect::from_min_max(pos2(vis.left(), wave.top() + 17.0), vis.max.min(wave.max));
+                if self.auto_track == Some(ti) || trans_pair.is_some() {
+                    let auto_top = if auto_chips_in_clip { wave.top() + 17.0 } else { wave.top() + 2.0 };
+                    let area_r = Rect::from_min_max(pos2(vis.left(), auto_top), vis.max.min(wave.max));
                     let r = ui.interact(area_r, ui.id().with(("autoarea", ti)), Sense::click_and_drag());
                     let pts = t.auto.get(ap).cloned().unwrap_or_default();
                     let near = |pp: egui::Pos2| {
@@ -1911,25 +1980,18 @@ impl App {
             let tt = &self.mix.tracks[i].trans;
             let bars = ((e - s) / 4.0).round();
             let label = format!("{} · {:.0} bars", tt.preset.name(), bars);
-            let chip_w = (label.len() as f32 * 5.4 + 34.0).clamp(90.0, 200.0);
-            let chip_left = ((x0 + x1 - chip_w) * 0.5).max(x0 + 2.0);
-            let chip = Rect::from_min_max(
-                pos2(chip_left, trans_strip.top() + 3.0),
-                pos2((chip_left + chip_w).min(x1 - 2.0), trans_strip.bottom() - 3.0),
+            let bar = Rect::from_min_max(
+                pos2(x0, trans_strip.top()),
+                pos2(x1, trans_strip.bottom()),
             );
-            tp.rect_filled(chip, 4.0, C::from_rgb(40, 42, 46));
-            tp.rect_stroke(
-                chip,
-                4.0,
-                Stroke::new(if sel { 1.2_f32 } else { 1.0_f32 }, if sel { C::from_rgb(120, 124, 132) } else { LINE }),
-            );
-            tp.circle_filled(pos2(chip.left() + 8.0, chip.center().y), 3.0, C::from_rgb(110, 114, 120));
+            let bar_col = C::from_rgb(10, 132, 255);
+            tp.rect_filled(bar, 4.0, if sel { bar_col } else { bar_col.gamma_multiply(0.88) });
             tp.text(
-                pos2(chip.left() + 16.0, chip.center().y),
-                Align2::LEFT_CENTER,
+                bar.center(),
+                Align2::CENTER_CENTER,
                 label,
-                FontId::proportional(10.0),
-                DIM,
+                FontId::proportional(14.0),
+                C::WHITE,
             );
             if sel {
                 for x in [bx(s), bx(e)] {
@@ -1946,7 +2008,7 @@ impl App {
                     }
                 }
             }
-            let resp = ui.interact(clip(chip), ui.id().with(("tr", k)), Sense::click_and_drag());
+            let resp = ui.interact(clip(bar), ui.id().with(("tr", k)), Sense::click_and_drag());
             if resp.clicked() {
                 clicked_trans = Some(i);
             }
@@ -2664,18 +2726,44 @@ impl App {
         };
         let auto_hover = "Measure the overlap and, when the attacks agree, correct the incoming grid's offset (and tempo drift) in one step. Measures again afterwards to verify. One Undo restores it.";
         if compact {
-            ui.vertical(|ui| {
-                if ui.add_enabled(!busy, auto_btn).on_hover_text(auto_hover).clicked() { self.request_beat_check(incoming,ui.ctx(),true); }
-                if busy {
-                    ui.horizontal(|ui| { ui.spinner(); ui.label(egui::RichText::new("Measuring…").size(11.5).color(DIM)); });
-                } else if let Some(Ok(r)) = self.beat_check.as_ref().and_then(|s| s.result.as_ref()) {
+            if self.trans_l3_open {
+                ui.horizontal(|ui| {
+                    if ui.add_enabled(!busy, auto_btn).on_hover_text(auto_hover).clicked() {
+                        self.request_beat_check(incoming, ui.ctx(), true);
+                    }
+                    if ui.add_enabled(!busy, egui::Button::new("Measure").small()).clicked() {
+                        self.request_beat_check(incoming, ui.ctx(), false);
+                    }
+                    if busy {
+                        ui.spinner();
+                    }
+                });
+                if let Some(Ok(r)) = self.beat_check.as_ref().and_then(|s| s.result.as_ref()) {
                     ui.label(
                         egui::RichText::new(format!("Offset {:+.1} ms · drift {:+.1} ms", r.offset_ms, r.drift_ms))
                             .size(11.0)
                             .color(DIM),
                     );
                 }
-            });
+            } else {
+                ui.vertical(|ui| {
+                    if ui.add_enabled(!busy, auto_btn).on_hover_text(auto_hover).clicked() {
+                        self.request_beat_check(incoming, ui.ctx(), true);
+                    }
+                    if busy {
+                        ui.horizontal(|ui| {
+                            ui.spinner();
+                            ui.label(egui::RichText::new("Measuring…").size(11.5).color(DIM));
+                        });
+                    } else if let Some(Ok(r)) = self.beat_check.as_ref().and_then(|s| s.result.as_ref()) {
+                        ui.label(
+                            egui::RichText::new(format!("Offset {:+.1} ms · drift {:+.1} ms", r.offset_ms, r.drift_ms))
+                                .size(11.0)
+                                .color(DIM),
+                        );
+                    }
+                });
+            }
         } else {
             ui.horizontal_wrapped(|ui| {
                 if choose { ui.strong("Beatmatch"); egui::ComboBox::from_id_salt("check_transition").width(230.0).selected_text(format!("➡ {}",self.mix.tracks[incoming].title)).show_ui(ui,|ui| {

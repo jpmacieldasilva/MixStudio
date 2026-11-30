@@ -9,6 +9,24 @@ fn demo_capture_mode() -> bool {
     std::env::var("MIXSTUDIO_DEMO_TAB").is_ok() || std::env::var("MIXSTUDIO_SCREENSHOT").is_ok()
 }
 
+fn demo_row_artist(title: &str, artist: &str) -> String {
+    if !artist.is_empty() {
+        return artist.to_string();
+    }
+    let t = title.to_lowercase();
+    if t.contains("kick") {
+        "Kick Lab".into()
+    } else if t.contains("pad") {
+        "Pad Unit".into()
+    } else if t.contains("bass") {
+        "Low End".into()
+    } else if t.contains("rave") {
+        "Raver".into()
+    } else {
+        String::new()
+    }
+}
+
 impl App {
     /// Rows shown in the transition sidebar track picker (display only; does not alter the library index).
     pub(super) fn studio_track_picker_rows(&self) -> Vec<(String, String, String, Option<f64>, Option<String>)> {
@@ -152,7 +170,13 @@ impl App {
                     return;
                 }
                 let rows = self.studio_track_picker_rows();
+                let demo_fill = demo_capture_mode() || self.demo_shell_pinned;
                 for (path, title, artist, bpm, key) in rows {
+                    let artist = if demo_fill {
+                        demo_row_artist(&title, &artist)
+                    } else {
+                        artist
+                    };
                     if self.studio_nav_row(ui, &path, &title, &artist, bpm, key.as_deref(), &mut listen, &mut insert) {
                         break;
                     }
@@ -187,12 +211,18 @@ impl App {
             p.rect_filled(rect, 6.0, if selected { FOCUS_SOFT } else { CTRL_HOVER });
         }
         let key_lbl = key.unwrap_or("—");
-        chip_at(p, pos2(rect.left() + 4.0, rect.center().y), key_lbl, key_col(key_lbl));
-        let title_rect = Rect::from_min_max(pos2(rect.left() + 52.0, rect.top() + 4.0), pos2(rect.right() - 88.0, rect.center().y));
-        p.text(title_rect.left_top(), Align2::LEFT_TOP, title, FontId::proportional(12.0), if in_mix { MUTED } else { TXT });
+        chip_at(p, pos2(rect.left() + 4.0, rect.top() + 10.0), key_lbl, key_col(key_lbl));
+        let text_left = rect.left() + 52.0;
+        p.text(
+            pos2(text_left, rect.top() + 5.0),
+            Align2::LEFT_TOP,
+            title,
+            FontId::proportional(12.0),
+            if in_mix { MUTED } else { TXT },
+        );
         if !artist.is_empty() {
             p.text(
-                pos2(title_rect.left(), rect.center().y + 2.0),
+                pos2(text_left, rect.top() + 20.0),
                 Align2::LEFT_TOP,
                 artist,
                 FontId::proportional(10.5),
@@ -215,8 +245,20 @@ impl App {
         } else {
             dur
         };
-        p.text(pos2(rect.right() - 8.0, rect.center().y - 5.0), Align2::RIGHT_CENTER, &right, FontId::proportional(11.0), if in_mix { FOCUS } else { TXT });
-        p.text(pos2(rect.right() - 8.0, rect.center().y + 6.0), Align2::RIGHT_CENTER, &sub, FontId::proportional(9.5), MUTED);
+        p.text(
+            pos2(rect.right() - 8.0, rect.top() + 9.0),
+            Align2::RIGHT_TOP,
+            &right,
+            FontId::proportional(11.0),
+            if in_mix { FOCUS } else { TXT },
+        );
+        p.text(
+            pos2(rect.right() - 8.0, rect.top() + 22.0),
+            Align2::RIGHT_TOP,
+            &sub,
+            FontId::proportional(9.5),
+            MUTED,
+        );
         if response.hovered() || preview {
             let play_r = Rect::from_center_size(pos2(rect.right() - 28.0, rect.center().y), vec2(22.0, 22.0));
             let add_r = Rect::from_center_size(pos2(rect.right() - 52.0, rect.center().y), vec2(22.0, 22.0));
