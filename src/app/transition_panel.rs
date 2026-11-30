@@ -402,11 +402,11 @@ impl App {
                 ui.add_space(4.0);
                 for k in 0..4 {
                     ui.horizontal(|ui| {
-                        let (dot, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-                        ui.painter().circle_filled(dot.center(), 3.5, STEM[k]);
-                        ui.label(egui::RichText::new(STEM_N[k]).size(12.0).color(DIM));
+                        ui.set_height(18.0);
+                        let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 3.0, STEM[k]);
+                        ui.label(egui::RichText::new(STEM_N[k]).size(11.0).color(DIM));
                     });
-                    ui.add_space(2.0);
                 }
             });
             let col_w = ((ui.available_width() - 10.0) / 2.0).max(120.0);
@@ -451,6 +451,7 @@ impl App {
             H_L1
         };
         ui.set_min_height(panel_h);
+        ui.set_max_height(panel_h);
 
         egui::Frame::none()
             .inner_margin(egui::Margin {
@@ -463,27 +464,33 @@ impl App {
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 10.0;
             if self.trans_l3_open {
+                let col_w = (ui.available_width() - 18.0) / 4.0;
                 ui.horizontal(|ui| {
-                    self.transition_track_header(ui, &transitions, o, i, s, e, true, choice);
-                    if self.paint_chevron(ui, !self.trans_l3_open).clicked() {
-                        self.trans_l3_open = false;
-                        self.trans_curves_open = false;
-                    }
+                    ui.set_height(36.0);
+                    ui.label(
+                        egui::RichText::new(format!(
+                            "Transition {} of {} · {} → {}",
+                            choice + 1,
+                            transitions.len(),
+                            self.mix.tracks[o].title,
+                            self.mix.tracks[i].title
+                        ))
+                        .size(12.0)
+                        .strong(),
+                    );
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if self.transition_audition.is_some() {
-                            if ui.button("Stop").clicked() {
-                                self.stop_transition_audition();
-                            }
+                        if self.transition_audition.is_some() && ui.button("Stop").clicked() {
+                            self.stop_transition_audition();
                         }
-                        if self.play_transition_button(ui, false).clicked() {
+                        if self.play_transition_button(ui, true).clicked() {
                             self.start_transition_audition(i, 3, self.transition_repeat);
+                        }
+                        if self.paint_chevron(ui, true).on_hover_text("Level 2").clicked() {
+                            self.trans_l3_open = false;
+                            self.trans_curves_open = false;
                         }
                     });
                 });
-            }
-
-            if self.trans_l3_open {
-                let col_w = (ui.available_width() - 18.0) / 4.0;
                 ui.horizontal_top(|ui| {
                     ui.spacing_mut().item_spacing.x = 6.0;
                     for (title, body) in [
@@ -548,7 +555,9 @@ impl App {
                 });
             } else if self.trans_stems_open {
                 self.transition_compact_bar(ui, i, o, s, e, editable);
-                self.transition_stems_grid(ui, i, editable, stems_ready);
+                ui.allocate_ui_with_layout(vec2(ui.available_width(), 102.0), egui::Layout::top_down(egui::Align::LEFT), |ui| {
+                    self.transition_stems_grid(ui, i, editable, stems_ready);
+                });
             } else {
                 let preset = self.mix.tracks[i].trans.preset;
                 let play_w = 152.0;
@@ -645,9 +654,6 @@ impl App {
                 });
             }
         });
-        if self.trans_curves_open && self.trans_l3_open {
-            self.trans_curves_ui(ui, i);
-        }
         });
         TRANSITION_PANEL_MEASURED_H.store((ui.min_rect().height() * 10.0) as u32, Ordering::Relaxed);
         self.mix.sync_transition(i);
