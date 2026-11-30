@@ -33,7 +33,7 @@ const TEMPO_H: f32 = 22.0;
 /// Largest tempo change Auto-align applies from a drift measurement; beyond it the BPM itself is suspect.
 const MAX_DRIFT_PERCENT: f64 = 2.0;
 
-#[derive(PartialEq, Clone, Copy)]
+#[derive(PartialEq, Clone, Copy, Debug)]
 enum Tab { Zoom, Library, Playlist, Transition, Track, Grid, Compare, Effects, Master, Samples }
 #[derive(PartialEq, Clone, Copy)]
 enum Snapping { Off, Free, Half, Full }
@@ -941,7 +941,6 @@ impl eframe::App for App {
     }
 
     fn update(&mut self, ctx: &egui::Context, _f: &mut eframe::Frame) {
-        capture_screenshot(ctx);
         for t in self.mix.tracks.iter_mut() { if t.flex.is_none() { if let Some((_, an)) = self.store.get(&t.path) { if an.flex.len() >= 16 { t.flex = an.flex_map(); } } } }
         self.mix.resolve_ratios();
         self.validate_section();
@@ -1037,10 +1036,36 @@ impl eframe::App for App {
             ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);self.protect_close();
         }
         self.close_if_ready(ctx);
+        if std::env::var_os("MIXSTUDIO_SCREENSHOT").is_some() {
+            if ctx.cumulative_pass_nr() >= 5 {
+                if let Ok(path) = std::env::var("MIXSTUDIO_CAPTURE_DIAG") {
+                    self.write_capture_diag(&path);
+                }
+            }
+        }
+        capture_screenshot(ctx);
     }
 }
 
 impl App {
+    pub(super) fn write_capture_diag(&self, path: &str) {
+        let body = serde_json::json!({
+            "git_commit": std::env::var("MIXSTUDIO_GIT_SHA").unwrap_or_else(|_| "unknown".into()),
+            "demo_tab": std::env::var("MIXSTUDIO_DEMO_TAB").ok(),
+            "tab": format!("{:?}", self.tab),
+            "sel_in": self.sel_in,
+            "trans_stems_open": self.trans_stems_open,
+            "trans_l3_open": self.trans_l3_open,
+            "trans_curves_open": self.trans_curves_open,
+            "inspector_h": self.transition_inspector_height(),
+            "transition_panel_draws": transition_panel::transition_panel_draw_count(),
+            "demo_shell_pinned": self.demo_shell_pinned,
+            "library_side_tab": self.library_ui.side_tab,
+            "show_inspector": self.shell_editor_tab().is_some(),
+        });
+        let _ = std::fs::write(path, body.to_string());
+    }
+
     fn master_meter(&mut self, ui: &mut egui::Ui) {
         let r = ui.max_rect();
         let m = [Shared::get(&self.out.shared.meter[0]), Shared::get(&self.out.shared.meter[1])];

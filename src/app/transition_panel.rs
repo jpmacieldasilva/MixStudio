@@ -2,6 +2,13 @@
 
 use super::*;
 use eframe::egui::{self, vec2};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static TRANSITION_PANEL_DRAWS: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn transition_panel_draw_count() -> u64 {
+    TRANSITION_PANEL_DRAWS.load(Ordering::Relaxed)
+}
 
 const H_L1: f32 = 164.0;
 const H_L2: f32 = 184.0;
@@ -366,6 +373,7 @@ impl App {
     }
 
     pub(super) fn transition_tab_panel(&mut self, ui: &mut egui::Ui) {
+        TRANSITION_PANEL_DRAWS.fetch_add(1, Ordering::Relaxed);
         self.sync_transition_ui_from_timeline();
         let transitions = self.mix.logical_transitions();
         if transitions.is_empty() {
