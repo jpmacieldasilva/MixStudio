@@ -443,7 +443,7 @@ impl App {
     }
 
     fn transition_l3_toolbar(&mut self, ui: &mut egui::Ui, i: usize, s: f64, e: f64, editable: bool) {
-        ui.set_height(36.0);
+        ui.set_height(32.0);
         ui.horizontal(|ui| {
             let preset = self.mix.tracks[i].trans.preset;
             egui::ComboBox::from_id_salt("tp_l3_preset")
@@ -506,7 +506,13 @@ impl App {
 
         const L2_GRID_H: f32 = 70.0;
         const L2_BAR_GAP: f32 = 10.0;
-        let v_pad = if self.trans_stems_open { 10.0 } else { 12.0 };
+        let v_pad = if self.trans_l3_open {
+            8.0
+        } else if self.trans_stems_open {
+            10.0
+        } else {
+            12.0
+        };
         egui::Frame::none()
             .inner_margin(egui::Margin {
                 left: 0.0,
@@ -521,7 +527,7 @@ impl App {
             if self.trans_l3_open {
                 let col_w = (ui.available_width() - 18.0) / 4.0;
                 let bar_w = ui.available_width();
-                ui.allocate_ui_with_layout(vec2(bar_w, 36.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.allocate_ui_with_layout(vec2(bar_w, 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     if ui.small_button("<").clicked() && choice > 0 {
                         self.sel_in = Some(transitions[choice - 1].1);
                     }
@@ -567,13 +573,14 @@ impl App {
                         }
                     });
                 });
-                ui.add_space(8.0);
-                ui.allocate_ui_with_layout(vec2(bar_w, 36.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
+                ui.add_space(6.0);
+                ui.allocate_ui_with_layout(vec2(bar_w, 32.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
                     self.transition_l3_toolbar(ui, i, s, e, editable);
                 });
-                ui.add_space(8.0);
+                ui.add_space(4.0);
                 ui.horizontal_top(|ui| {
-                    ui.spacing_mut().item_spacing.x = 6.0;
+                    ui.spacing_mut().item_spacing.x = 5.0;
+                    ui.spacing_mut().item_spacing.y = 4.0;
                     for (title, body) in [
                         ("OVERLAP", 0usize),
                         ("BEATMATCH", 1),
@@ -592,25 +599,7 @@ impl App {
                                         self.set_transition_protection(i, prot);
                                     }
                                 }
-                                1 => {
-                                    self.beatmatch_ui(ui, false);
-                                    ui.horizontal(|ui| {
-                                        if ui.link("Compare").clicked() {
-                                            self.open_comparison(i);
-                                        }
-                                        if ui.link("Beatgrid B").clicked() {
-                                            self.sel = Some(i);
-                                            self.tab = Tab::Grid;
-                                        }
-                                        if ui.link("Zoom to Overlap").clicked() {
-                                            self.scroll = s - 4.0;
-                                            self.ppb =
-                                                (self.timeline_rect.width() / (e - s + 8.0) as f32).clamp(2.0, 32.0);
-                                            self.follow = false;
-                                            self.seek((s + e) * 0.5);
-                                        }
-                                    });
-                                }
+                                1 => self.beatmatch_ui(ui, false),
                                 2 => self.harmony_ui(ui, o, i),
                                 _ => {
                                     egui::Frame::none()

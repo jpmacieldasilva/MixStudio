@@ -14,14 +14,23 @@ pub fn synth(bpm: f32, root_midi: i32, minor: bool, secs: f32, lead_in: f32, sr:
             let section = (bar / 16) % 3; // 0 full, 1 breakdown, 2 full
             let tb = t % beat;
             let acc = if ((t / beat) as i32) % 4 == 0 { 1.0 } else { 0.55 };
-            if section != 1 { let f = 50.0 + 120.0 * (-tb * 30.0).exp(); s += 0.8 * acc * (2.0 * PI * f * tb).sin() * (-tb * 7.0).exp(); }
-            let off = (t + beat * 0.5) % beat; // offbeat bass
-            s += 0.25 * (2.0 * PI * hz(root_midi) * t).sin().signum() * (-off * 9.0).exp() * if section != 1 { 1.0 } else { 0.3 };
-            let pad: f32 = chord.iter().map(|&m| (2.0 * PI * hz(m) * t).sin()).sum::<f32>() * 0.06;
-            s += pad;
+            if section != 1 {
+                let f = 50.0 + 120.0 * (-tb * 30.0).exp();
+                s += 1.05 * acc * (2.0 * PI * f * tb).sin() * (-tb * 7.0).exp();
+            }
+            let off = (t + beat * 0.5) % beat;
+            if section != 1 {
+                s += 0.12 * (2.0 * PI * hz(root_midi) * t).sin().signum() * (-off * 9.0).exp();
+            }
+            let pad: f32 = chord.iter().map(|&m| (2.0 * PI * hz(m) * t).sin()).sum::<f32>() * 0.09;
+            if section != 1 {
+                s += pad;
+            }
             seed = seed.wrapping_mul(1664525).wrapping_add(1013904223);
             let hh = (t + beat * 0.5) % (beat * 0.5);
-            if section != 1 { s += 0.05 * ((seed >> 9) as f32 / 4194304.0 - 1.0) * (-hh * 60.0).exp(); }
+            if section != 1 && ((t / beat) as i32) % 2 == 0 && hh < beat * 0.08 {
+                s += 0.035 * ((seed >> 9) as f32 / 4194304.0 - 1.0) * (-hh * 90.0).exp();
+            }
         }
         let fade = (secs - i as f32 / sr as f32).min(2.0) / 2.0;
         l[i] = s * 0.7 * fade; r[i] = s * 0.7 * fade;

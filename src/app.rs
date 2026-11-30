@@ -849,86 +849,88 @@ impl App {
             {
                 self.follow = !self.follow;
             }
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+            if let Some(ti) = self.sel.or(self.sel_in).filter(|&i| i < self.mix.tracks.len()) {
                 ui.spacing_mut().item_spacing.x = 4.0;
-                if let Some(ti) = self.sel.or(self.sel_in).filter(|&i| i < self.mix.tracks.len()) {
-                    let sv = self.mix.tracks[ti].stem_view;
-                    let auto_on = self.auto_track == Some(ti);
-                    if theme::seg_button(ui, "A", auto_on)
-                        .on_hover_text("Automation on this clip")
+                let sv = self.mix.tracks[ti].stem_view;
+                for (v, lab) in [(0u8, "1"), (1, "2"), (2, "4")] {
+                    if theme::seg_button(ui, lab, sv == v)
+                        .on_hover_text(match v {
+                            0 => "Full track waveform",
+                            1 => "2 stems",
+                            _ => "4 stems",
+                        })
                         .clicked()
                     {
-                        self.auto_track = if auto_on { None } else { Some(ti) };
-                        if self.auto_track.is_some() && self.mix.tracks[ti].stem_view == 1 {
-                            self.snapshot();
-                            self.mix.tracks[ti].stem_view = 2;
-                        }
-                        if self.tab == Tab::Transition && self.auto_track.is_some() {
+                        self.snapshot();
+                        self.mix.tracks[ti].stem_view = v;
+                        self.stem_sel = None;
+                        if v > 0 && self.tab == Tab::Transition {
                             self.trans_stems_open = true;
                             self.trans_l3_open = false;
                         }
-                    }
-                    if self.tab == Tab::Transition && self.trans_stems_open {
-                        egui::Frame::none()
-                            .fill(CTRL_FILL)
-                            .rounding(6.0)
-                            .inner_margin(egui::Margin::symmetric(3.0, 1.0))
-                            .show(ui, |ui| {
-                                ui.horizontal(|ui| {
-                                    ui.spacing_mut().item_spacing.x = 2.0;
-                                    for (k, n) in crate::model::AUTO_PARAMS
-                                        .iter()
-                                        .enumerate()
-                                        .map(|(k, n)| (k as u8, *n))
-                                        .chain([(5u8, "Solo")])
-                                    {
-                                        let on = if k == 5 {
-                                            self.auto_solo
-                                        } else {
-                                            self.auto_param == k as usize
-                                        };
-                                        if theme::seg_button(ui, n, on).clicked() {
-                                            if k == 5 {
-                                                self.auto_solo = !self.auto_solo;
-                                            } else {
-                                                self.auto_param = k as usize;
-                                            }
-                                        }
-                                    }
-                                });
-                            });
-                    }
-                    for (v, lab) in [(0u8, "1"), (1, "2"), (2, "4")] {
-                        if theme::seg_button(ui, lab, sv == v)
-                            .on_hover_text(match v {
-                                0 => "Full track waveform",
-                                1 => "2 stems",
-                                _ => "4 stems",
-                            })
-                            .clicked()
-                        {
-                            self.snapshot();
-                            self.mix.tracks[ti].stem_view = v;
-                            self.stem_sel = None;
-                            if v > 0 && self.tab == Tab::Transition {
-                                self.trans_stems_open = true;
-                                self.trans_l3_open = false;
-                            }
-                            let p = self.mix.tracks[ti].path.clone();
-                            if v > 0 && !self.stems.contains_key(&p) && !self.stem_prog.contains_key(&p) {
-                                if crate::stems::model_path().exists() {
-                                    self.request_stems(ti);
-                                    self.status = "Separating stems…".into();
-                                } else {
-                                    self.dl_offer = Some(ti);
-                                }
+                        let p = self.mix.tracks[ti].path.clone();
+                        if v > 0 && !self.stems.contains_key(&p) && !self.stem_prog.contains_key(&p) {
+                            if crate::stems::model_path().exists() {
+                                self.request_stems(ti);
+                                self.status = "Separating stems…".into();
+                            } else {
+                                self.dl_offer = Some(ti);
                             }
                         }
                     }
-                    ui.add_space(6.0);
-                    ui.separator();
-                    ui.add_space(6.0);
                 }
+                let auto_on = self.auto_track == Some(ti);
+                if theme::seg_button(ui, "A", auto_on)
+                    .on_hover_text("Automation on this clip")
+                    .clicked()
+                {
+                    self.auto_track = if auto_on { None } else { Some(ti) };
+                    if self.auto_track.is_some() && self.mix.tracks[ti].stem_view == 1 {
+                        self.snapshot();
+                        self.mix.tracks[ti].stem_view = 2;
+                    }
+                    if self.tab == Tab::Transition && self.auto_track.is_some() {
+                        self.trans_stems_open = true;
+                        self.trans_l3_open = false;
+                    }
+                }
+                if self.tab == Tab::Transition && self.trans_stems_open {
+                    ui.add_space(4.0);
+                    egui::Frame::none()
+                        .fill(CTRL_FILL)
+                        .rounding(6.0)
+                        .inner_margin(egui::Margin::symmetric(3.0, 1.0))
+                        .show(ui, |ui| {
+                            ui.horizontal(|ui| {
+                                ui.spacing_mut().item_spacing.x = 2.0;
+                                for (k, n) in crate::model::AUTO_PARAMS
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(k, n)| (k as u8, *n))
+                                    .chain([(5u8, "Solo")])
+                                {
+                                    let on = if k == 5 {
+                                        self.auto_solo
+                                    } else {
+                                        self.auto_param == k as usize
+                                    };
+                                    if theme::seg_button(ui, n, on).clicked() {
+                                        if k == 5 {
+                                            self.auto_solo = !self.auto_solo;
+                                        } else {
+                                            self.auto_param = k as usize;
+                                        }
+                                    }
+                                }
+                            });
+                        });
+                }
+                ui.add_space(6.0);
+                ui.separator();
+                ui.add_space(6.0);
+            }
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                ui.spacing_mut().item_spacing.x = 4.0;
                 ui.add_space(10.0);
                 if ui
                     .add(
@@ -1491,8 +1493,8 @@ impl App {
                     let x1 = bx(o.1).min(vis.right());
                     if x1 > x0 + 1.0 {
                         tp.rect_filled(
-                            Rect::from_min_max(pos2(x0, wave.top()), pos2(x1, wave.bottom())),
-                            0.0,
+                            Rect::from_min_max(pos2(x0, cr.top()), pos2(x1, cr.bottom())),
+                            clip_round,
                             C::from_rgba_unmultiplied(255, 255, 255, 10),
                         );
                     }
@@ -1526,29 +1528,15 @@ impl App {
                 };
             let mut band_top = [Vec::<egui::Pos2>::new(), Vec::new(), Vec::new()];
             let mut band_bot = [Vec::<egui::Pos2>::new(), Vec::new(), Vec::new()];
-            let mut push_band_samples = |x: f32, c0: i64, c1: i64| {
-                if c0 < 0 {
+            let mut push_band_samples = |x: f32, peak_i: usize| {
+                if peak_i >= an.peaks.len() {
                     return;
                 }
-                let n = (c1 - c0).max(1) as f64;
-                let mut sq = [0.0f64; 3];
-                let mut peak = [0u8; 3];
-                for c in c0..c1.min(an.peaks.len() as i64) {
-                    let v = an.peaks[c as usize];
-                    for k in 0..3 {
-                        peak[k] = peak[k].max(v[k]);
-                        let u = v[k] as f64 / 255.0;
-                        sq[k] += u * u;
-                    }
-                }
-                let mix = |k: usize| -> f32 {
-                    let rms = (sq[k] / n).sqrt() as f32;
-                    let pk = peak[k] as f32 / 255.0;
-                    (rms * 0.72 + pk * 0.28).clamp(0.0, 1.0)
-                };
-                let lo_a = (mix(0) * amp).min(amp);
-                let mid_a = (mix(1) * amp * 0.70).min(amp * 0.70);
-                let hi_a = (mix(2) * amp * 0.35).min(amp * 0.35);
+                let v = an.peaks[peak_i];
+                let pk = |k: usize| v[k] as f32 / 255.0;
+                let lo_a = (pk(0) * amp).min(amp);
+                let mid_a = (pk(1) * amp * 0.70).min(amp * 0.70);
+                let hi_a = (pk(2) * amp * 0.25).min(amp * 0.25);
                 let bands = [lo_a, mid_a, hi_a];
                 for (k, a) in bands.into_iter().enumerate() {
                     band_top[k].push(pos2(x, cy - a));
@@ -1560,13 +1548,26 @@ impl App {
             let overlay_bands = self.tab == Tab::Transition;
             let tstyle = self.mix.trans_stem_style; let tsc = |k: usize| { let c = STEM[k]; match tstyle { 1 => C::from_rgb(c.r() / 2 + 40, c.g() / 2 + 40, c.b() / 2 + 40), 2 => C::from_rgb(255 - c.r(), 255 - c.g(), 255 - c.b()), _ => c } };
             let grid = t.grid();
-            let wave_step = if ppb < 12.0 { 2.0_f32 } else if ppb < 24.0 { 1.5_f32 } else { 1.0_f32 };
+            let wave_step = if overlay_bands {
+                1.0_f32
+            } else if ppb < 12.0 {
+                2.0_f32
+            } else if ppb < 24.0 {
+                1.5_f32
+            } else {
+                1.0_f32
+            };
             let mut px = vis.left().floor();
             while px < vis.right() {
                 let (bb0, bb1) = (xb(px), xb((px + wave_step).min(vis.right())));
                 let c0 = (grid.sec(bb0) * cps) as i64;
                 let c1 = ((grid.region_sec(bb1, bb0) * cps) as i64).max(c0 + 1);
                 if c0 >= 0 && (c0 as usize) < an.peaks.len() {
+                    let peak_ix = if overlay_bands {
+                        ((grid.sec(xb(px + 0.5)) * cps).round() as i64).max(0) as usize
+                    } else {
+                        c0 as usize
+                    };
                     let mut m = [0u8; 3];
                     for c in c0..c1.min(an.peaks.len() as i64) {
                         let v = an.peaks[c as usize];
@@ -1643,12 +1644,12 @@ impl App {
                                 );
                             }
                         } else if overlay_bands {
-                            push_band_samples(px + wave_step * 0.5, c0, c1);
+                            push_band_samples(px + 0.5, peak_ix);
                         } else {
                             paint_bands(&tp, px, m);
                         }
                     } else if overlay_bands {
-                        push_band_samples(px + wave_step * 0.5, c0, c1);
+                        push_band_samples(px + 0.5, peak_ix);
                     } else {
                         paint_bands(&tp, px, m);
                     }
@@ -1658,7 +1659,12 @@ impl App {
             if overlay_bands && t.stem_view == 0 {
                 paint_band_fill(&tp, &band_top[0], &band_bot[0], wave_low());
                 paint_band_fill(&tp, &band_top[1], &band_bot[1], wave_mid());
-                paint_band_fill(&tp, &band_top[2], &band_bot[2], wave_hi());
+                paint_band_fill(
+                    &tp,
+                    &band_top[2],
+                    &band_bot[2],
+                    C::from_rgba_unmultiplied(236, 240, 246, 140),
+                );
             }
             if !sample && self.sel_in.is_some() && self.should_draw_transition_overlap_curves() {
                 for o in &overlap {
@@ -1753,7 +1759,12 @@ impl App {
                 let v_of = |k: usize, y: f32| if k == 0 { ((wave.bottom() - y) / h).clamp(0.0, 1.0) } else { ((wave.center().y - y) / (h / 2.0)).clamp(-1.0, 1.0) };
                 let cols = [C::from_rgb(255, 255, 255), C::from_rgb(80, 120, 255), C::from_rgb(80, 220, 120), C::from_rgb(240, 240, 140), C::from_rgb(255, 130, 60)];
                 let trans_curve = trans_pair.is_some();
-                tp.rect_filled(wave, 0.0, C::from_rgba_unmultiplied(0, 0, 0, 70));
+                let auto_bg = if self.tab == Tab::Transition && trans_curve {
+                    C::from_rgba_unmultiplied(255, 255, 255, 10)
+                } else {
+                    C::from_rgba_unmultiplied(0, 0, 0, 70)
+                };
+                tp.rect_filled(wave, 0.0, auto_bg);
                 for k in 0..5 {
                     if self.auto_solo && k != ap { continue; }
                     let pts = t.auto.get(k).cloned().unwrap_or_default(); let act = k == ap;
@@ -2731,20 +2742,17 @@ impl App {
                     if ui.add_enabled(!busy, auto_btn).on_hover_text(auto_hover).clicked() {
                         self.request_beat_check(incoming, ui.ctx(), true);
                     }
-                    if ui.add_enabled(!busy, egui::Button::new("Measure").small()).clicked() {
-                        self.request_beat_check(incoming, ui.ctx(), false);
-                    }
                     if busy {
                         ui.spinner();
+                        ui.label(egui::RichText::new("Measuring…").size(10.0).color(DIM));
+                    } else if let Some(Ok(r)) = self.beat_check.as_ref().and_then(|s| s.result.as_ref()) {
+                        ui.label(
+                            egui::RichText::new(format!("Offset {:+.1} ms · drift {:+.1} ms", r.offset_ms, r.drift_ms))
+                                .size(10.0)
+                                .color(DIM),
+                        );
                     }
                 });
-                if let Some(Ok(r)) = self.beat_check.as_ref().and_then(|s| s.result.as_ref()) {
-                    ui.label(
-                        egui::RichText::new(format!("Offset {:+.1} ms · drift {:+.1} ms", r.offset_ms, r.drift_ms))
-                            .size(11.0)
-                            .color(DIM),
-                    );
-                }
             } else {
                 ui.vertical(|ui| {
                     if ui.add_enabled(!busy, auto_btn).on_hover_text(auto_hover).clicked() {
@@ -2797,6 +2805,26 @@ impl App {
                     }
                 }
             });
+            if self.trans_l3_open {
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 8.0;
+                    if ui.link("Compare").clicked() {
+                        self.open_comparison(incoming);
+                    }
+                    if ui.link("Beatgrid B").clicked() {
+                        self.sel = Some(incoming);
+                        self.tab = Tab::Grid;
+                    }
+                    if ui.link("Zoom to Overlap").clicked() {
+                        if let Some((_, _, s, e)) = trans.iter().find(|x| x.1 == incoming) {
+                            self.scroll = s - 4.0;
+                            self.ppb = (self.timeline_rect.width() / (e - s + 8.0) as f32).clamp(2.0, 32.0);
+                            self.follow = false;
+                            self.seek((s + e) * 0.5);
+                        }
+                    }
+                });
+            }
         } else {
             ui.horizontal_wrapped(|ui| {
                 let editable = !self.arrangement_locked() && self.mix.tracks[incoming].sections.is_empty();
