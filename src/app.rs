@@ -1489,12 +1489,12 @@ impl App {
             overlap.dedup_by(|a,b|a.0==b.0 && a.1==b.1 && a.2==b.2);
             if !sample {
                 for o in &overlap {
-                    let x0 = bx(o.0).max(vis.left());
-                    let x1 = bx(o.1).min(vis.right());
+                    let x0 = bx(o.0).max(wave.left());
+                    let x1 = bx(o.1).min(wave.right());
                     if x1 > x0 + 1.0 {
                         tp.rect_filled(
-                            Rect::from_min_max(pos2(x0, cr.top()), pos2(x1, cr.bottom())),
-                            clip_round,
+                            Rect::from_min_max(pos2(x0, wave.top()), pos2(x1, wave.bottom())),
+                            0.0,
                             C::from_rgba_unmultiplied(255, 255, 255, 10),
                         );
                     }
@@ -1759,12 +1759,9 @@ impl App {
                 let v_of = |k: usize, y: f32| if k == 0 { ((wave.bottom() - y) / h).clamp(0.0, 1.0) } else { ((wave.center().y - y) / (h / 2.0)).clamp(-1.0, 1.0) };
                 let cols = [C::from_rgb(255, 255, 255), C::from_rgb(80, 120, 255), C::from_rgb(80, 220, 120), C::from_rgb(240, 240, 140), C::from_rgb(255, 130, 60)];
                 let trans_curve = trans_pair.is_some();
-                let auto_bg = if self.tab == Tab::Transition && trans_curve {
-                    C::from_rgba_unmultiplied(255, 255, 255, 10)
-                } else {
-                    C::from_rgba_unmultiplied(0, 0, 0, 70)
-                };
-                tp.rect_filled(wave, 0.0, auto_bg);
+                if !(self.tab == Tab::Transition && trans_curve) {
+                    tp.rect_filled(wave, 0.0, C::from_rgba_unmultiplied(0, 0, 0, 70));
+                }
                 for k in 0..5 {
                     if self.auto_solo && k != ap { continue; }
                     let pts = t.auto.get(k).cloned().unwrap_or_default(); let act = k == ap;
