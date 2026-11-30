@@ -415,7 +415,7 @@ impl App {
                 ui.add_space(2.0);
                 for k in 0..4 {
                     ui.horizontal(|ui| {
-                        ui.set_height(22.0);
+                        ui.set_height(17.0);
                         let (dot, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
                         ui.painter().circle_filled(dot.center(), 3.0, STEM[k]);
                         ui.label(egui::RichText::new(STEM_N[k]).size(11.0).color(DIM));
@@ -425,10 +425,10 @@ impl App {
             let col_w = ((ui.available_width() - 130.0 - 10.0) / 2.0).max(100.0);
             ui.horizontal(|ui| {
                 ui.spacing_mut().item_spacing.x = 10.0;
-                for pair in [0usize, 2] {
+                for col_stems in [[0usize, 1], [2, 3]] {
                     ui.allocate_ui_with_layout(vec2(col_w, 102.0), egui::Layout::top_down(egui::Align::LEFT), |col| {
                         col.spacing_mut().item_spacing.y = 10.0;
-                        for &k in &[pair, pair + 1] {
+                        for &k in &col_stems {
                             self.transition_stem_mode_row(col, k, editable, &mut stems);
                         }
                     });
@@ -467,7 +467,8 @@ impl App {
         ui.set_max_height(panel_h);
 
         const L2_GRID_H: f32 = 102.0;
-        let v_pad = 12.0;
+        const L2_BAR_GAP: f32 = 10.0;
+        let v_pad = if self.trans_stems_open { 10.0 } else { 12.0 };
         egui::Frame::none()
             .inner_margin(egui::Margin {
                 left: 0.0,
@@ -571,10 +572,12 @@ impl App {
                 });
             } else if self.trans_stems_open {
                 self.transition_compact_bar(ui, i, o, s, e, editable);
+                ui.add_space(L2_BAR_GAP);
                 ui.allocate_ui_with_layout(
                     vec2(ui.available_width(), L2_GRID_H),
                     egui::Layout::top_down(egui::Align::LEFT),
                     |ui| {
+                        ui.set_max_height(L2_GRID_H);
                         self.transition_stems_grid(ui, i, editable, stems_ready);
                     },
                 );

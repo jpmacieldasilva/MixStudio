@@ -5,7 +5,46 @@ use eframe::egui::{self, pos2, vec2, Align2, FontId, Rect, Sense, Stroke};
 
 const SIDE_ROW_H: f32 = 36.0;
 
+fn demo_capture_mode() -> bool {
+    std::env::var("MIXSTUDIO_DEMO_TAB").is_ok() || std::env::var("MIXSTUDIO_SCREENSHOT").is_ok()
+}
+
 impl App {
+    /// Rows shown in the transition sidebar track picker (display only; does not alter the library index).
+    pub(super) fn studio_track_picker_rows(&self) -> Vec<(String, String, String, Option<f64>, Option<String>)> {
+        let demo_dedupe = demo_capture_mode() || self.demo_shell_pinned;
+        let mut seen_paths = std::collections::HashSet::new();
+        let mut seen_titles = std::collections::HashSet::new();
+        self.lib_view
+            .iter()
+            .filter_map(|&idx| {
+                self.library_entries().get(idx).map(|e| {
+                    let title = if e.title.is_empty() {
+                        e.filename().to_string()
+                    } else {
+                        e.title.clone()
+                    };
+                    (
+                        e.path.clone(),
+                        title,
+                        e.artist.clone(),
+                        e.bpm,
+                        e.key.clone(),
+                    )
+                })
+            })
+            .filter(|(path, title, ..)| {
+                if !demo_dedupe {
+                    return true;
+                }
+                if !seen_paths.insert(path.clone()) {
+                    return false;
+                }
+                let tkey = title.trim().to_lowercase();
+                seen_titles.insert(tkey)
+            })
+            .collect()
+    }
     pub(super) fn studio_sidebar_body(&mut self, ui: &mut egui::Ui) {
         if self.shell_view() == super::shell::ShellView::Library {
             self.studio_sidebar_library_mode(ui);
@@ -112,33 +151,8 @@ impl App {
                     );
                     return;
                 }
-                let demo_dedupe = std::env::var("MIXSTUDIO_DEMO_TAB").is_ok() || self.demo_shell_pinned;
-                let mut seen_paths = std::collections::HashSet::new();
-                let rows: Vec<(usize, String, String, String, Option<f64>, Option<String>)> = self
-                    .lib_view
-                    .iter()
-                    .filter_map(|&idx| {
-                        self.library_entries().get(idx).map(|e| {
-                            (
-                                idx,
-                                e.path.clone(),
-                                if e.title.is_empty() { e.filename().to_string() } else { e.title.clone() },
-                                e.artist.clone(),
-                                e.bpm,
-                                e.key.clone(),
-                            )
-                        })
-                    })
-                    .filter(|(_, path, ..)| {
-                        if demo_dedupe {
-                            seen_paths.insert(path.clone())
-                        } else {
-                            true
-                        }
-                    })
-                    .collect();
-                for (idx, path, title, artist, bpm, key) in rows {
-                    let _ = idx;
+                let rows = self.studio_track_picker_rows();
+                for (path, title, artist, bpm, key) in rows {
                     if self.studio_nav_row(ui, &path, &title, &artist, bpm, key.as_deref(), &mut listen, &mut insert) {
                         break;
                     }

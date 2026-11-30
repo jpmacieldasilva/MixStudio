@@ -1152,6 +1152,7 @@ impl App {
             "demo_shell_pinned": self.demo_shell_pinned,
             "library_side_tab": self.library_ui.side_tab,
             "show_inspector": self.shell_editor_tab().is_some(),
+            "demo_sidebar_titles": self.studio_track_picker_rows().into_iter().map(|(_, t, ..)| t).collect::<Vec<_>>(),
         });
         let _ = std::fs::write(path, body.to_string());
     }
@@ -1480,12 +1481,31 @@ impl App {
                 };
             let mut band_top = [Vec::<egui::Pos2>::new(), Vec::new(), Vec::new()];
             let mut band_bot = [Vec::<egui::Pos2>::new(), Vec::new(), Vec::new()];
-            let mut push_band_samples = |x: f32, m: [u8; 3]| {
-                let f = |v: u8| v as f32 / 255.0;
-                let scales = [1.0_f32, 0.65, 0.5];
-                let clamps = [amp, amp * 0.85, amp * 0.6];
-                for k in 0..3 {
-                    let a = (f(m[k]) * amp * scales[k]).min(clamps[k]);
+            let mut push_band_samples = |x: f32, c0: i64, c1: i64| {
+                if c0 < 0 {
+                    return;
+                }
+                let n = (c1 - c0).max(1) as f64;
+                let mut sq = [0.0f64; 3];
+                let mut peak = [0u8; 3];
+                for c in c0..c1.min(an.peaks.len() as i64) {
+                    let v = an.peaks[c as usize];
+                    for k in 0..3 {
+                        peak[k] = peak[k].max(v[k]);
+                        let u = v[k] as f64 / 255.0;
+                        sq[k] += u * u;
+                    }
+                }
+                let mix = |k: usize| -> f32 {
+                    let rms = (sq[k] / n).sqrt() as f32;
+                    let pk = peak[k] as f32 / 255.0;
+                    (rms * 0.72 + pk * 0.28).clamp(0.0, 1.0)
+                };
+                let lo_a = (mix(0) * amp).min(amp);
+                let mid_a = (mix(1) * amp).min(lo_a * 0.82).min(amp * 0.88);
+                let hi_a = (mix(2) * amp * 0.4).min(lo_a * 0.48).min(amp * 0.32);
+                let bands = [lo_a, mid_a, hi_a];
+                for (k, a) in bands.into_iter().enumerate() {
                     band_top[k].push(pos2(x, cy - a));
                     band_bot[k].push(pos2(x, cy + a));
                 }
@@ -1504,7 +1524,13 @@ impl App {
                 let c0 = (grid.sec(bb0) * cps) as i64;
                 let c1 = ((grid.region_sec(bb1, bb0) * cps) as i64).max(c0 + 1);
                 if c0 >= 0 && (c0 as usize) < an.peaks.len() {
-                    let mut m = [0u8; 3]; for c in c0..c1.min(an.peaks.len() as i64) { let v = an.peaks[c as usize]; for k in 0..3 { m[k] = m[k].max(v[k]); } }
+                    let mut m = [0u8; 3];
+                    for c in c0..c1.min(an.peaks.len() as i64) {
+                        let v = an.peaks[c as usize];
+                        for k in 0..3 {
+                            m[k] = m[k].max(v[k]);
+                        }
+                    }
                     let ov = if sample { None } else { overlap.iter().find(|o| bb0 >= o.0 && bb0 <= o.1).filter(|o| my_stems.is_some() && self.stems.contains_key(&self.mix.tracks[partner(o)].path)) };
                     let f = |v: u8| v as f32 / 255.0;
                     if t.stem_view > 0 && !overlay_bands {
@@ -1574,12 +1600,12 @@ impl App {
                                 );
                             }
                         } else if overlay_bands {
-                            push_band_samples(px + wave_step * 0.5, m);
+                            push_band_samples(px + wave_step * 0.5, c0, c1);
                         } else {
                             paint_bands(&tp, px, m);
                         }
                     } else if overlay_bands {
-                        push_band_samples(px + wave_step * 0.5, m);
+                        push_band_samples(px + wave_step * 0.5, c0, c1);
                     } else {
                         paint_bands(&tp, px, m);
                     }
