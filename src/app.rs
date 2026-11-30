@@ -153,21 +153,25 @@ pub fn png_rgba(width: u32, n: u32, rgba: &[u8]) -> Vec<u8> {
 /// Developer hook: `MIXSTUDIO_SCREENSHOT=out.png` saves this window's own frame after a few seconds and closes the app.
 fn capture_screenshot(ctx: &egui::Context) {
     let Some(path) = std::env::var_os("MIXSTUDIO_SCREENSHOT") else { return };
-  let demo_tab = std::env::var("MIXSTUDIO_DEMO_TAB").ok();
-  let needs_warmup = demo_tab.as_deref().is_some_and(|t| t == "library" || t.starts_with("trans_"));
-  if needs_warmup && !ctx.data(|d| d.get_temp::<bool>(egui::Id::new("shot_ready")).unwrap_or(false)) {
-    if ctx.cumulative_pass_nr() < 5 {
-      ctx.request_repaint();
-      return;
+    let demo_tab = std::env::var("MIXSTUDIO_DEMO_TAB").ok();
+    let needs_warmup = demo_tab.as_deref().is_some_and(|t| t == "library" || t.starts_with("trans_"));
+    let demo_ready = ctx
+        .data(|d| d.get_temp::<bool>(egui::Id::new("shot_demo_ready")).unwrap_or(true));
+    if needs_warmup {
+        if ctx.cumulative_pass_nr() < 5 || !demo_ready {
+            ctx.request_repaint();
+            return;
+        }
+        if !ctx.data(|d| d.get_temp::<bool>(egui::Id::new("shot_ready")).unwrap_or(false)) {
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("shot_ready"), true));
+        }
     }
-    ctx.data_mut(|d| d.insert_temp(egui::Id::new("shot_ready"), true));
-  }
     let shot = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None }));
     if let Some(img) = shot {
         let rgba: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
         let _ = std::fs::write(&path, png_rgba(img.size[0] as u32, img.size[1] as u32, &rgba));
         ctx.send_viewport_cmd(egui::ViewportCommand::Close);
-    } else if ctx.input(|i| i.time) > 5.0 && ctx.cumulative_pass_nr() % 30 == 0 {
+    } else if ctx.input(|i| i.time) > 5.0 && ctx.cumulative_pass_nr() % 30 == 0 && demo_ready {
         ctx.send_viewport_cmd(egui::ViewportCommand::Screenshot);
     }
     ctx.request_repaint();
@@ -1037,7 +1041,9 @@ impl eframe::App for App {
         }
         self.close_if_ready(ctx);
         if std::env::var_os("MIXSTUDIO_SCREENSHOT").is_some() {
-            if ctx.cumulative_pass_nr() >= 5 {
+            let ready = ctx.cumulative_pass_nr() >= 5 && self.screenshot_demo_ready();
+            ctx.data_mut(|d| d.insert_temp(egui::Id::new("shot_demo_ready"), ready));
+            if ready {
                 if let Ok(path) = std::env::var("MIXSTUDIO_CAPTURE_DIAG") {
                     self.write_capture_diag(&path);
                 }
@@ -1048,6 +1054,38 @@ impl eframe::App for App {
 }
 
 impl App {
+    /// Demo capture may only fire once shell + transition inspector match `MIXSTUDIO_DEMO_TAB`.
+    pub(super) fn screenshot_demo_ready(&self) -> bool {
+        let Ok(tab) = std::env::var("MIXSTUDIO_DEMO_TAB") else { return true };
+        match tab.as_str() {
+            "trans_empty" => {
+                self.tab == Tab::Playlist && self.sel_in.is_none() && !self.shell_editor_tab().is_some()
+            }
+            "trans_l1" => {
+                self.tab == Tab::Transition
+                    && self.sel_in.is_some()
+                    && (self.transition_inspector_height() - 164.0).abs() < 1.0
+                    && transition_panel::transition_panel_draw_count() > 0
+            }
+            "trans_l2" => {
+                self.tab == Tab::Transition
+                    && self.sel_in.is_some()
+                    && self.trans_stems_open
+                    && (self.transition_inspector_height() - 184.0).abs() < 1.0
+                    && transition_panel::transition_panel_draw_count() > 0
+            }
+            "trans_l3" => {
+                self.tab == Tab::Transition
+                    && self.sel_in.is_some()
+                    && self.trans_l3_open
+                    && self.trans_curves_open
+                    && (self.transition_inspector_height() - 236.0).abs() < 1.0
+                    && transition_panel::transition_panel_draw_count() > 0
+            }
+            _ => true,
+        }
+    }
+
     pub(super) fn write_capture_diag(&self, path: &str) {
         let body = serde_json::json!({
             "git_commit": std::env::var("MIXSTUDIO_GIT_SHA").unwrap_or_else(|_| "unknown".into()),
