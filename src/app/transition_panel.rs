@@ -232,7 +232,7 @@ impl App {
         });
     }
 
-    fn transition_compact_bar(&mut self, ui: &mut egui::Ui, i: usize, o: usize, s: f64, e: f64, editable: bool) {
+    fn transition_compact_bar(&mut self, ui: &mut egui::Ui, i: usize, _o: usize, s: f64, e: f64, editable: bool) {
         ui.set_min_height(40.0);
         ui.horizontal(|ui| {
             let preset = self.mix.tracks[i].trans.preset;
@@ -383,7 +383,7 @@ impl App {
         let stems_ready = [o, i].iter().all(|ti| self.stems.contains_key(&self.mix.tracks[*ti].path));
 
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 8.0;
+            ui.spacing_mut().item_spacing.y = 6.0;
             ui.horizontal(|ui| {
                 self.transition_track_header(ui, &transitions, o, i, s, e, self.trans_l3_open, choice);
                 if self.paint_chevron(ui, !self.trans_l3_open).clicked() {

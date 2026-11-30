@@ -54,7 +54,7 @@ for board, app, out, w, h in pairs:
     if a.size != (w, h):
         a = a.resize((w, h), Image.Resampling.LANCZOS)
     if b.size != (w, h):
-        raise SystemExit(f"app capture {b.size} expected ({w},{h})")
+        raise SystemExit(f"app capture {b.size} expected ({w},{h}) for {app}")
     combo = Image.new("RGB", (w * 2, h))
     combo.paste(a, (0, 0))
     combo.paste(b, (w, 0))
@@ -62,23 +62,25 @@ for board, app, out, w, h in pairs:
     combo.save(op)
     print(f"wrote {op} {combo.size}")
 
-# Inspector crop level 1: bottom panel region (~164px + margin)
+# Level-1 inspector crop: panel only (above 56px transport), not transport chrome.
 l1 = Image.open(os.path.join(store, "_app-l1-1440.png"))
 iw, ih = l1.size
-crop_h = 200
-crop = l1.crop((0, ih - crop_h, iw, ih))
-side = min(crop_h, iw - 280)
-crop_sq = crop.crop((280, 0, 280 + side, side))
+panel_h = 164
+transport_h = 56
+y0 = ih - transport_h - panel_h
+y1 = ih - transport_h
+cx = (280 + iw - 8) // 2
+half = panel_h // 2
+crop_sq = l1.crop((cx - half, y0, cx + half, y1))
 out1 = os.path.join(store, "mixstudio-crop-nivel1.png")
 crop_sq.save(out1)
 print(f"wrote {out1} {crop_sq.size}")
 
-# Level 2: timeline curves strip + inspector
+# Level-2: transition overlap on decks (white Low automation curves).
 l2 = Image.open(os.path.join(store, "_app-l2-1440.png"))
-# central timeline band with automation curves (approx below toolbar)
-tl = l2.crop((280, 120, iw - 16, 420))
+tl = l2.crop((400, 148, 920, 332))
 sq = min(tl.width, tl.height)
-cx = (tl.width - sq) // 2
+cx = max(0, (tl.width - sq) // 2)
 tl_sq = tl.crop((cx, 0, cx + sq, sq))
 out2 = os.path.join(store, "mixstudio-crop-nivel2-curvas.png")
 tl_sq.save(out2)

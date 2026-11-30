@@ -153,12 +153,15 @@ pub fn png_rgba(width: u32, n: u32, rgba: &[u8]) -> Vec<u8> {
 /// Developer hook: `MIXSTUDIO_SCREENSHOT=out.png` saves this window's own frame after a few seconds and closes the app.
 fn capture_screenshot(ctx: &egui::Context) {
     let Some(path) = std::env::var_os("MIXSTUDIO_SCREENSHOT") else { return };
-    if std::env::var("MIXSTUDIO_DEMO_TAB").as_deref() == Ok("library")
-        && !ctx.data(|d| d.get_temp::<bool>(egui::Id::new("shot_ready")).unwrap_or(false))
-    {
-        ctx.request_repaint();
-        return;
+  let demo_tab = std::env::var("MIXSTUDIO_DEMO_TAB").ok();
+  let needs_warmup = demo_tab.as_deref().is_some_and(|t| t == "library" || t.starts_with("trans_"));
+  if needs_warmup && !ctx.data(|d| d.get_temp::<bool>(egui::Id::new("shot_ready")).unwrap_or(false)) {
+    if ctx.cumulative_pass_nr() < 5 {
+      ctx.request_repaint();
+      return;
     }
+    ctx.data_mut(|d| d.insert_temp(egui::Id::new("shot_ready"), true));
+  }
     let shot = ctx.input(|i| i.events.iter().find_map(|e| if let egui::Event::Screenshot { image, .. } = e { Some(image.clone()) } else { None }));
     if let Some(img) = shot {
         let rgba: Vec<u8> = img.pixels.iter().flat_map(|c| c.to_array()).collect();
@@ -374,6 +377,7 @@ impl App {
                     }
                 }
                 _ => {} }
+            a.pin_demo_tab_from_env();
         }
         a
     }
@@ -1370,25 +1374,74 @@ impl App {
                     let mut m = [0u8; 3]; for c in c0..c1.min(an.peaks.len() as i64) { let v = an.peaks[c as usize]; for k in 0..3 { m[k] = m[k].max(v[k]); } }
                     let ov = if sample { None } else { overlap.iter().find(|o| bb0 >= o.0 && bb0 <= o.1).filter(|o| my_stems.is_some() && self.stems.contains_key(&self.mix.tracks[partner(o)].path)) };
                     let f = |v: u8| v as f32 / 255.0;
-                    if let (Some(o), Some(stm)) = (ov, my_stems) {
-                        // real stem lanes inside the transition
-                        let lh = wave.height() / 4.0; let modes = self.mix.tracks[o.3].trans.stems;
-                        let prog = ((bb0 - o.0) / (o.1 - o.0)) as f32;
-                        let mut sm = [0u8; 4]; for c in c0..c1.min(stm.peaks.len() as i64) { let v = stm.peaks[c as usize]; for k in 0..4 { sm[k] = sm[k].max(v[k]); } }
-                        for k in 0..4 { let ly = wave.top() + lh * (k as f32 + 0.5); let g = engine::stem_gain(modes[k], prog, o.2);
-                            tp.line_segment([pos2(px + 0.5, ly - lh * 0.47), pos2(px + 0.5, ly + lh * 0.47)], Stroke::new(1.0_f32, tsc(k).gamma_multiply(0.08 + 0.12 * g)));
-                            let a = (f(sm[k]) * lh * 0.47).max(0.5);
-                            tp.line_segment([pos2(px + 0.5, ly - a), pos2(px + 0.5, ly + a)], Stroke::new(1.0_f32, tsc(k).gamma_multiply(0.3 + 0.7 * g))); }
-                    } else if let (true, Some(stm)) = (t.stem_view > 0, my_stems) {
-                        let nl = if t.stem_view == 1 { 2 } else { 4 }; let lh = wave.height() / nl as f32; let sec = grid.sec(bb0);
-                        let mut sm = [0u8; 4]; for c in c0..c1.min(stm.peaks.len() as i64) { let v = stm.peaks[c as usize]; for k in 0..4 { sm[k] = sm[k].max(v[k]); } }
-                        for l in 0..nl {
-                            let ks = crate::model::lane_stems(t.stem_view, l); let pk = ks.iter().map(|&k| f(sm[k as usize])).fold(0.0f32, f32::max);
-                            let muted = ks.iter().all(|&k| t.muted(k, sec));
-                            let col = if t.stem_view == 1 { if l == 0 { C::from_rgb(70, 170, 150) } else { STEM[3] } } else { STEM[l] };
-                            let ly = wave.top() + lh * (l as f32 + 0.5); let a = (pk * lh * 0.47).max(0.5);
-                            if muted { tp.line_segment([pos2(px + 0.5, ly - lh * 0.5), pos2(px + 0.5, ly + lh * 0.5)], Stroke::new(1.0_f32, if (px as i32).rem_euclid(6) < 3 { C::from_rgb(40, 40, 46) } else { C::from_rgb(28, 28, 32) })); }
-                            tp.line_segment([pos2(px + 0.5, ly - a), pos2(px + 0.5, ly + a)], Stroke::new(1.0_f32, if muted { C::from_rgba_unmultiplied(150, 150, 150, 60) } else { col }));
+                    if t.stem_view > 0 {
+                        if let (Some(o), Some(stm)) = (ov, my_stems) {
+                            // real stem lanes inside the transition
+                            let lh = wave.height() / 4.0;
+                            let modes = self.mix.tracks[o.3].trans.stems;
+                            let prog = ((bb0 - o.0) / (o.1 - o.0)) as f32;
+                            let mut sm = [0u8; 4];
+                            for c in c0..c1.min(stm.peaks.len() as i64) {
+                                let v = stm.peaks[c as usize];
+                                for k in 0..4 {
+                                    sm[k] = sm[k].max(v[k]);
+                                }
+                            }
+                            for k in 0..4 {
+                                let ly = wave.top() + lh * (k as f32 + 0.5);
+                                let g = engine::stem_gain(modes[k], prog, o.2);
+                                tp.line_segment(
+                                    [pos2(px + 0.5, ly - lh * 0.47), pos2(px + 0.5, ly + lh * 0.47)],
+                                    Stroke::new(1.0_f32, tsc(k).gamma_multiply(0.08 + 0.12 * g)),
+                                );
+                                let a = (f(sm[k]) * lh * 0.47).max(0.5);
+                                tp.line_segment(
+                                    [pos2(px + 0.5, ly - a), pos2(px + 0.5, ly + a)],
+                                    Stroke::new(1.0_f32, tsc(k).gamma_multiply(0.3 + 0.7 * g)),
+                                );
+                            }
+                        } else if let Some(stm) = my_stems {
+                            let nl = if t.stem_view == 1 { 2 } else { 4 };
+                            let lh = wave.height() / nl as f32;
+                            let sec = grid.sec(bb0);
+                            let mut sm = [0u8; 4];
+                            for c in c0..c1.min(stm.peaks.len() as i64) {
+                                let v = stm.peaks[c as usize];
+                                for k in 0..4 {
+                                    sm[k] = sm[k].max(v[k]);
+                                }
+                            }
+                            for l in 0..nl {
+                                let ks = crate::model::lane_stems(t.stem_view, l);
+                                let pk = ks.iter().map(|&k| f(sm[k as usize])).fold(0.0f32, f32::max);
+                                let muted = ks.iter().all(|&k| t.muted(k, sec));
+                                let col = if t.stem_view == 1 {
+                                    if l == 0 { C::from_rgb(70, 170, 150) } else { STEM[3] }
+                                } else {
+                                    STEM[l]
+                                };
+                                let ly = wave.top() + lh * (l as f32 + 0.5);
+                                let a = (pk * lh * 0.47).max(0.5);
+                                if muted {
+                                    tp.line_segment(
+                                        [pos2(px + 0.5, ly - lh * 0.5), pos2(px + 0.5, ly + lh * 0.5)],
+                                        Stroke::new(
+                                            1.0_f32,
+                                            if (px as i32).rem_euclid(6) < 3 {
+                                                C::from_rgb(40, 40, 46)
+                                            } else {
+                                                C::from_rgb(28, 28, 32)
+                                            },
+                                        ),
+                                    );
+                                }
+                                tp.line_segment(
+                                    [pos2(px + 0.5, ly - a), pos2(px + 0.5, ly + a)],
+                                    Stroke::new(1.0_f32, if muted { C::from_rgba_unmultiplied(150, 150, 150, 60) } else { col }),
+                                );
+                            }
+                        } else {
+                            paint_bands(&tp, px, m);
                         }
                     } else {
                         paint_bands(&tp, px, m);
@@ -1502,46 +1555,97 @@ impl App {
                     rr.on_hover_text("Automation: full-track view edits volume/EQ/filter; stem view edits each stem volume. Z enlarges the decks.");
                 }
             }
-            if self.auto_track == Some(ti) && t.stem_view==0 {
+            let trans_pair = if self.tab == Tab::Transition && self.trans_stems_open {
+                self.sel_in.and_then(|inc| self.mix.logical_transitions().iter().find(|x| x.1 == inc).map(|x| (x.0, inc)))
+            } else {
+                None
+            };
+            let auto_surface = (self.auto_track == Some(ti) || trans_pair.is_some_and(|(o, inc)| ti == o || ti == inc)) && t.stem_view == 0;
+            if auto_surface {
                 let h = wave.height(); let ap = self.auto_param;
                 let y_of = |k: usize, v: f32| if k == 0 { wave.bottom() - v * h } else { wave.center().y - v * h / 2.0 };
                 let v_of = |k: usize, y: f32| if k == 0 { ((wave.bottom() - y) / h).clamp(0.0, 1.0) } else { ((wave.center().y - y) / (h / 2.0)).clamp(-1.0, 1.0) };
                 let cols = [C::from_rgb(255, 255, 255), C::from_rgb(80, 120, 255), C::from_rgb(80, 220, 120), C::from_rgb(240, 240, 140), C::from_rgb(255, 130, 60)];
+                let trans_curve = trans_pair.is_some();
                 tp.rect_filled(wave, 0.0, C::from_rgba_unmultiplied(0, 0, 0, 70));
                 for k in 0..5 {
                     if self.auto_solo && k != ap { continue; }
                     let pts = t.auto.get(k).cloned().unwrap_or_default(); let act = k == ap;
-                    let col = if act { cols[k] } else { cols[k].gamma_multiply(0.35) };
+                    let col = if trans_curve && act {
+                        C::WHITE
+                    } else if act {
+                        cols[k]
+                    } else {
+                        cols[k].gamma_multiply(0.35)
+                    };
                     if pts.is_empty() { let y = y_of(k, if k == 0 { 1.0 } else { 0.0 }); tp.line_segment([pos2(vis.left(), y), pos2(vis.right(), y)], Stroke::new(1.0_f32, col.gamma_multiply(0.5))); continue; }
                     let mut line = vec![pos2(vis.left(), y_of(k, pts[0].1))];
                     for p in &pts { line.push(pos2(bx(t.start_beat + p.0), y_of(k, p.1))); }
                     line.push(pos2(vis.right(), y_of(k, pts.last().unwrap().1)));
                     let line: Vec<egui::Pos2> = line.into_iter().map(|p| pos2(p.x.clamp(vis.left(), vis.right()), p.y)).collect();
                     tp.add(egui::Shape::line(line, Stroke::new(if act { 2.0_f32 } else { 1.2 }, col)));
-                    if act { for p in &pts { let c = pos2(bx(t.start_beat + p.0), y_of(k, p.1)); if vis.contains(c) { tp.circle_filled(c, 4.0, col); tp.circle_stroke(c, 4.0, Stroke::new(1.0_f32, C::BLACK)); } } }
+                    if act {
+                        for p in &pts {
+                            let c = pos2(bx(t.start_beat + p.0), y_of(k, p.1));
+                            if vis.contains(c) {
+                                let dot = if trans_curve { C::WHITE } else { col };
+                                tp.circle_filled(c, 4.0, dot);
+                                tp.circle_stroke(c, 4.0, Stroke::new(1.0_f32, C::BLACK));
+                            }
+                        }
+                    }
                 }
                 // parameter chips + solo
                 let mut x = vis.left() + 4.0;
                 for (k, n) in crate::model::AUTO_PARAMS.iter().enumerate().map(|(k, n)| (k as u8, *n)).chain([(5u8, "Solo")]) {
                     let w = 7.0 + 5.5 * n.len() as f32; let r = Rect::from_min_size(pos2(x, wave.top() + 2.0), vec2(w, 13.0)); x += w + 3.0;
                     let on = if k == 5 { self.auto_solo } else { ap == k as usize };
-                    tp.rect_filled(r, 3.0, if on { if k == 5 { ACCENT } else { cols[k as usize] } } else { C::from_rgba_unmultiplied(20, 20, 24, 220) });
-                    tp.text(r.center(), Align2::CENTER_CENTER, n, FontId::proportional(9.0), if on { C::BLACK } else { TXT });
-                    if ui.interact(r, ui.id().with(("ap", ti, k)), Sense::click()).clicked() { auto_act = Some((ti, 110 + k, 0.0, 0.0)); }
+                    let chip_col = if trans_curve && on && k != 5 { C::WHITE } else if on { if k == 5 { ACCENT } else { cols[k as usize] } } else { C::from_rgba_unmultiplied(20, 20, 24, 220) };
+                    tp.rect_filled(r, 3.0, chip_col);
+                    tp.text(
+                        r.center(),
+                        Align2::CENTER_CENTER,
+                        n,
+                        FontId::proportional(9.0),
+                        if on { if trans_curve && k != 5 { C::BLACK } else { C::BLACK } } else { TXT },
+                    );
+                    if ui.interact(r, ui.id().with(("ap", ti, k)), Sense::click()).clicked() {
+                        auto_act = Some((ti, 110 + k, 0.0, 0.0));
+                    }
                 }
-                let area_r = Rect::from_min_max(pos2(vis.left(), wave.top() + 17.0), vis.max.min(wave.max));
-                let r = ui.interact(area_r, ui.id().with(("autoarea", ti)), Sense::click_and_drag());
-                let pts = t.auto.get(ap).cloned().unwrap_or_default();
-                let near = |pp: egui::Pos2| pts.iter().enumerate().map(|(i, p)| (i, pos2(bx(t.start_beat + p.0), y_of(ap, p.1)).distance(pp))).filter(|x| x.1 < 7.0).min_by(|a, b| a.1.partial_cmp(&b.1).unwrap()).map(|x| x.0);
-                if let Some(pp) = r.interact_pointer_pos() {
-                    let (bx_, v) = (xb(pp.x) - t.start_beat, v_of(ap, pp.y));
-                    if r.drag_started() { auto_act = Some(match near(pp) { Some(i) => (ti, 1, i as f64, 0.0), None => (ti, 0, bx_, v) }); }
-                    else if r.clicked() && near(pp).is_none() { auto_act = Some((ti, 2, bx_, v)); }
-                    else if r.secondary_clicked() { if let Some(i) = near(pp) { auto_act = Some((ti, 3, i as f64, 0.0)); } }
+                if self.auto_track == Some(ti) {
+                    let area_r = Rect::from_min_max(pos2(vis.left(), wave.top() + 17.0), vis.max.min(wave.max));
+                    let r = ui.interact(area_r, ui.id().with(("autoarea", ti)), Sense::click_and_drag());
+                    let pts = t.auto.get(ap).cloned().unwrap_or_default();
+                    let near = |pp: egui::Pos2| {
+                        pts.iter()
+                            .enumerate()
+                            .map(|(i, p)| (i, pos2(bx(t.start_beat + p.0), y_of(ap, p.1)).distance(pp)))
+                            .filter(|x| x.1 < 7.0)
+                            .min_by(|a, b| a.1.partial_cmp(&b.1).unwrap())
+                            .map(|x| x.0)
+                    };
+                    if let Some(pp) = r.interact_pointer_pos() {
+                        let (bx_, v) = (xb(pp.x) - t.start_beat, v_of(ap, pp.y));
+                        if r.drag_started() {
+                            auto_act = Some(match near(pp) {
+                                Some(i) => (ti, 1, i as f64, 0.0),
+                                None => (ti, 0, bx_, v),
+                            });
+                        } else if r.clicked() && near(pp).is_none() {
+                            auto_act = Some((ti, 2, bx_, v));
+                        } else if r.secondary_clicked() {
+                            if let Some(i) = near(pp) {
+                                auto_act = Some((ti, 3, i as f64, 0.0));
+                            }
+                        }
+                    }
+                    if r.hovered() {
+                        ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
+                    }
+                    self.auto_rect = wave;
+                    r.on_hover_text("Click to add a point, drag to move it, right-click a point to delete it");
                 }
-                if r.hovered() { ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair); }
-                self.auto_rect = wave;
-                r.on_hover_text("Click to add a point, drag to move it, right-click a point to delete it");
             }
             if !sample && t.stem_view > 0 {
                 if self.auto_track==Some(ti) && t.stem_view==2 && my_stems.is_some() && !self.arrangement_locked() {

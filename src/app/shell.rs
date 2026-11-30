@@ -51,10 +51,7 @@ impl App {
     if self.top == 2 { ShellView::Library } else { ShellView::Arrange }
   }
 
-  pub(super) fn shell_frame_pin_demo(&mut self) {
-    if self.demo_shell_pinned {
-      return;
-    }
+  pub(super) fn pin_demo_tab_from_env(&mut self) {
     let Ok(tab) = std::env::var("MIXSTUDIO_DEMO_TAB") else { return };
     match tab.as_str() {
       "library" => {
@@ -74,48 +71,70 @@ impl App {
       }
       "transition" | "trans_l1" => {
         self.top = 3;
-        self.library_ui.side_tab = 1;
+        self.library_ui.side_tab = 0;
         self.sel = None;
-        if let Some(&(_, i, _, _)) = self.mix.logical_transitions().first() {
+        if let Some(&(o, i, s, e)) = self.mix.logical_transitions().first() {
           self.sel_in = Some(i);
           self.tab = Tab::Transition;
           self.trans_stems_open = false;
           self.trans_l3_open = false;
           self.trans_curves_open = false;
+          self.auto_track = None;
+          self.scroll = s - 40.0;
+          self.ppb = 7.5;
+          self.seek((s + e) * 0.5);
+          let _ = (o,);
         }
       }
       "trans_l2" => {
         self.top = 3;
-        self.library_ui.side_tab = 1;
+        self.library_ui.side_tab = 0;
         self.sel = None;
-        if let Some(&(_, i, _, _)) = self.mix.logical_transitions().first() {
+        if let Some(&(o, i, s, e)) = self.mix.logical_transitions().first() {
           self.sel_in = Some(i);
           self.tab = Tab::Transition;
           self.trans_stems_open = true;
           self.trans_l3_open = false;
           self.trans_curves_open = false;
+          self.seed_transition_demo_automation(o, i, s, e);
           self.auto_track = Some(i);
           self.auto_param = 2;
+          self.auto_solo = false;
+          self.scroll = s - 40.0;
+          self.ppb = 7.5;
+          self.seek((s + e) * 0.5);
         }
       }
       "trans_l3" => {
         self.top = 3;
-        self.library_ui.side_tab = 1;
+        self.library_ui.side_tab = 0;
         self.sel = None;
-        if let Some(&(_, i, _, _)) = self.mix.logical_transitions().first() {
+        if let Some(&(_, i, s, e)) = self.mix.logical_transitions().first() {
           self.sel_in = Some(i);
           self.tab = Tab::Transition;
           self.trans_stems_open = false;
           self.trans_l3_open = true;
           self.trans_curves_open = true;
+          self.auto_track = None;
+          self.scroll = s - 40.0;
+          self.seek((s + e) * 0.5);
         }
       }
       "trans_empty" => {
         self.top = 3;
-        self.library_ui.side_tab = 1;
+        self.library_ui.side_tab = 0;
         self.sel = None;
         self.sel_in = None;
         self.tab = Tab::Playlist;
+        self.trans_stems_open = false;
+        self.trans_l3_open = false;
+        self.trans_curves_open = false;
+        self.auto_track = None;
+        if let Some(&(_, _, s, e)) = self.mix.logical_transitions().first() {
+          self.scroll = s - 48.0;
+          self.ppb = 7.5;
+          self.seek((s + e) * 0.5);
+        }
       }
       "autoorder" => {
         self.top = 3;
@@ -123,9 +142,32 @@ impl App {
         self.tab = Tab::Playlist;
         self.library_ui.capture_autoorder_menu = true;
       }
-      _ => {}
+      _ => return,
     }
     self.demo_shell_pinned = true;
+  }
+
+  pub(super) fn shell_frame_pin_demo(&mut self) {
+    if self.demo_shell_pinned {
+      return;
+    }
+    self.pin_demo_tab_from_env();
+  }
+
+  pub(super) fn seed_transition_demo_automation(&mut self, o: usize, i: usize, s: f64, e: f64) {
+    let bpm = self.mix.bpm;
+    for ti in [o, i] {
+      let t = &mut self.mix.tracks[ti];
+      while t.auto.len() < 3 {
+        t.auto.push(vec![]);
+      }
+      let lo = (s - t.start_beat).max(0.0);
+      let hi = (e - t.start_beat).min(t.end(bpm) - t.start_beat);
+      if t.auto[2].is_empty() && hi > lo + 2.0 {
+        let mid = lo + (hi - lo) * 0.5;
+        t.auto[2] = vec![(lo, 0.12), (mid, 0.88), (hi, 0.2)];
+      }
+    }
   }
 
   pub(super) fn shell_editor_tab(&self) -> Option<Tab> {
@@ -194,8 +236,8 @@ impl App {
         Margin {
           left: 14.0,
           right: 16.0,
-          top: 16.0,
-          bottom: 16.0,
+          top: 12.0,
+          bottom: 12.0,
         }
       } else {
         Margin::symmetric(12.0, 8.0)
