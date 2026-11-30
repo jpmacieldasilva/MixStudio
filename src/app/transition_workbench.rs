@@ -2,8 +2,8 @@
 use super::*;
 
 pub(super) struct Audition {
-    incoming: usize,
-    side: u8,
+    pub(super) incoming: usize,
+    pub(super) side: u8,
     from: f64,
     to: f64,
     repeat: bool,
@@ -247,8 +247,7 @@ impl App {
         ui.add_space(4.0);
     }
     pub(super) fn transition_tab(&mut self, ui: &mut egui::Ui) {
-        let transitions = self.mix.logical_transitions();
-        if transitions.is_empty() {
+        if self.mix.logical_transitions().is_empty() {
             ui.label("No transition yet. Add two overlapping tracks.");
             if self.mix.has_transition_locks() && ui.button("Unlock all transitions").clicked() {
                 self.snapshot();
@@ -258,183 +257,6 @@ impl App {
             }
             return;
         }
-        let choice = self.sel_in.and_then(|i| transitions.iter().position(|x| x.1 == i)).unwrap_or(0);
-        let (o, i, s, e) = transitions[choice];
-        if self.transition_audition.as_ref().is_some_and(|a| a.incoming != i) {
-            self.stop_transition_audition();
-        }
-        self.sel_in = Some(i);
-        self.library_ui.side_tab = 1;
-        self.transition_header(ui, choice, &transitions, o, i, s, e);
-        let editable = !self.lock && !self.mix.tracks[i].trans.locked;
-        let stems_ready = [o, i].iter().all(|ti| self.stems.contains_key(&self.mix.tracks[*ti].path));
-        let narrow = ui.ctx().screen_rect().width() < 1320.0;
-        let (w0, w1) = if narrow { (128.0, 292.0) } else { (156.0, 304.0) };
-        let w_rest = (ui.available_width() - w0 - w1 - 24.0).max(240.0);
-        let w_col = (w_rest / 2.0).max(120.0);
-        ui.horizontal_top(|ui| {
-            ui.vertical(|ui| {
-                ui.set_min_width(w0);
-                ui.set_max_width(w0);
-                ui.label(egui::RichText::new("PRESET").size(10.0).color(MUTED).strong());
-                ui.add_space(2.0);
-                ui.add_enabled_ui(editable, |ui| {
-                    let preset = self.mix.tracks[i].trans.preset;
-                    for p in Preset::ALL {
-                        if ui.selectable_label(preset == p, p.name()).clicked() && preset != p {
-                            self.snapshot();
-                            let t = &mut self.mix.tracks[i].trans;
-                            t.preset = p;
-                            t.stems = match p {
-                                Preset::BassSwap => [StemMode::Crossfade, StemMode::Swap, StemMode::Crossfade, StemMode::Crossfade],
-                                Preset::EchoOut => [StemMode::Swap; 4],
-                                _ => [StemMode::Crossfade; 4],
-                            };
-                        }
-                    }
-                    ui.add_space(6.0);
-                    if ui
-                        .link(egui::RichText::new("Reset Curves").color(FOCUS))
-                        .on_hover_text("Clear custom volume curves for this transition")
-                        .clicked()
-                    {
-                        self.snapshot();
-                        let t = &mut self.mix.tracks[i].trans;
-                        t.curve_out.clear();
-                        t.curve_in.clear();
-                    }
-                });
-            });
-            ui.add_space(8.0);
-            ui.vertical(|ui| {
-                ui.set_min_width(w1);
-                ui.set_max_width(w1);
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("STEMS").size(10.0).color(MUTED).strong());
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        if stems_ready {
-                            ui.label(egui::RichText::new("Ready").size(11.0).color(OK));
-                        }
-                    });
-                });
-                ui.add_space(4.0);
-                ui.add_enabled_ui(editable, |ui| {
-                    let mut stems = self.mix.tracks[i].trans.stems;
-                    for k in 0..4 {
-                        ui.horizontal(|ui| {
-                            ui.allocate_ui_with_layout(vec2(52.0, 22.0), egui::Layout::left_to_right(egui::Align::Center), |ui| {
-                                ui.label(egui::RichText::new(STEM_N[k]).size(11.0).color(DIM));
-                            });
-                            egui::Frame::none()
-                                .fill(CTRL_FILL)
-                                .rounding(6.0)
-                                .inner_margin(egui::Margin::symmetric(2.0, 1.0))
-                                .show(ui, |ui| {
-                                    ui.set_min_width(w1 - 60.0);
-                                    ui.horizontal(|ui| {
-                                        for mode in StemMode::ALL {
-                                            if theme::seg_button(ui, mode.name(), stems[k] == mode).clicked() && stems[k] != mode {
-                                                self.snapshot();
-                                                stems[k] = mode;
-                                            }
-                                        }
-                                    });
-                                });
-                        });
-                        ui.add_space(2.0);
-                    }
-                    if stems != self.mix.tracks[i].trans.stems {
-                        self.mix.tracks[i].trans.stems = stems;
-                    }
-                });
-            });
-            ui.add_space(8.0);
-            ui.vertical(|ui| {
-                ui.set_min_width(w_col);
-                ui.set_max_width(w_col);
-                ui.label(egui::RichText::new("OVERLAP").size(10.0).color(MUTED).strong());
-                ui.add_space(2.0);
-                let bars = ((e - s) / 4.0).round() as u32;
-                ui.add_enabled_ui(!self.arrangement_locked(), |ui| {
-                    ui.horizontal(|ui| {
-                        ui.label(egui::RichText::new("Length").size(10.5).color(DIM));
-                        egui::ComboBox::from_id_salt("trans_overlap_len")
-                            .width(88.0)
-                            .selected_text(format!("{bars} bars"))
-                            .show_ui(ui, |ui| {
-                                for b in [4u32, 8, 16, 32] {
-                                    if ui.selectable_label(bars == b, format!("{b} bars")).clicked() {
-                                        self.snapshot();
-                                        self.mix.shift_logical_transition(i, (e - s) - b as f64 * 4.0, true);
-                                    }
-                                }
-                            });
-                    });
-                });
-                let mut ratio = self.mix.tracks[i].trans.ratio;
-                ui.horizontal(|ui| {
-                    ui.label(egui::RichText::new("Beat ratio").size(10.5).color(DIM));
-                    egui::ComboBox::from_id_salt("beat_ratio")
-                        .width(ui.available_width())
-                        .selected_text(crate::model::RATIOS[ratio as usize].0)
-                        .show_ui(ui, |ui| {
-                            for (k, (name, _)) in crate::model::RATIOS.iter().enumerate() {
-                                ui.selectable_value(&mut ratio, k as u8, *name);
-                            }
-                        });
-                });
-                if ratio != self.mix.tracks[i].trans.ratio {
-                    self.snapshot();
-                    self.mix.tracks[i].trans.ratio = ratio;
-                    self.mix.sync_transition(i);
-                    self.mix.resolve_ratios();
-                }
-                self.transition_gain_row(ui, o, "Gain A");
-                self.transition_gain_row(ui, i, "Gain B");
-                let mut prot = self.mix.tracks[i].trans.locked;
-                if ui
-                    .checkbox(&mut prot, "Protect")
-                    .on_hover_text("Lock transition from arrangement edits")
-                    .changed()
-                {
-                    self.set_transition_protection(i, prot);
-                }
-            });
-            ui.add_space(8.0);
-            ui.vertical(|ui| {
-                ui.set_min_width(w_col);
-                ui.set_max_width(w_col);
-                ui.label(egui::RichText::new("BEATMATCH").size(10.0).color(MUTED).strong());
-                ui.add_space(2.0);
-                self.beatmatch_ui(ui, false);
-                ui.horizontal(|ui| {
-                    if ui.link("Compare").clicked() {
-                        self.open_comparison(i);
-                    }
-                    if ui.link("Beatgrid B").clicked() {
-                        self.sel = Some(i);
-                        self.tab = Tab::Grid;
-                    }
-                    if ui.link("Zoom to Overlap").clicked() {
-                        self.scroll = s - 4.0;
-                        self.ppb = (self.timeline_rect.width() / (e - s + 8.0) as f32).clamp(2.0, 32.0);
-                        self.follow = false;
-                        self.seek((s + e) * 0.5);
-                    }
-                });
-            });
-        });
-        ui.add_space(6.0);
-        self.harmony_ui(ui, o, i);
-        self.mix.sync_transition(i);
-        let show_curves = ui.data_mut(|d| d.get_temp::<bool>(egui::Id::new("trans_curves_open")).unwrap_or(false));
-        if show_curves {
-            ui.add_enabled_ui(editable, |ui| {
-                if ui.small_button("Close curves").clicked() {
-                    ui.data_mut(|d| d.insert_temp(egui::Id::new("trans_curves_open"), false));
-                }
-                self.trans_curves_ui(ui, i);
-            });
-        }
+        self.transition_tab_panel(ui);
     }
 }

@@ -72,14 +72,50 @@ impl App {
         self.sel_in = None;
         self.tab = Tab::Track;
       }
-      "transition" => {
+      "transition" | "trans_l1" => {
         self.top = 3;
         self.library_ui.side_tab = 1;
         self.sel = None;
         if let Some(&(_, i, _, _)) = self.mix.logical_transitions().first() {
           self.sel_in = Some(i);
           self.tab = Tab::Transition;
+          self.trans_stems_open = false;
+          self.trans_l3_open = false;
+          self.trans_curves_open = false;
         }
+      }
+      "trans_l2" => {
+        self.top = 3;
+        self.library_ui.side_tab = 1;
+        self.sel = None;
+        if let Some(&(_, i, _, _)) = self.mix.logical_transitions().first() {
+          self.sel_in = Some(i);
+          self.tab = Tab::Transition;
+          self.trans_stems_open = true;
+          self.trans_l3_open = false;
+          self.trans_curves_open = false;
+          self.auto_track = Some(i);
+          self.auto_param = 2;
+        }
+      }
+      "trans_l3" => {
+        self.top = 3;
+        self.library_ui.side_tab = 1;
+        self.sel = None;
+        if let Some(&(_, i, _, _)) = self.mix.logical_transitions().first() {
+          self.sel_in = Some(i);
+          self.tab = Tab::Transition;
+          self.trans_stems_open = false;
+          self.trans_l3_open = true;
+          self.trans_curves_open = true;
+        }
+      }
+      "trans_empty" => {
+        self.top = 3;
+        self.library_ui.side_tab = 1;
+        self.sel = None;
+        self.sel_in = None;
+        self.tab = Tab::Playlist;
       }
       "autoorder" => {
         self.top = 3;
@@ -140,7 +176,7 @@ impl App {
       } else if self.tab == Tab::Transition {
         egui::TopBottomPanel::bottom("inspector")
           .resizable(false)
-          .exact_height(272.0)
+          .exact_height(self.transition_inspector_height())
       } else if self.tab == Tab::Track {
         egui::TopBottomPanel::bottom("inspector")
           .resizable(false)
@@ -154,11 +190,21 @@ impl App {
           .resizable(false)
           .exact_height(176.0)
       };
+      let margin = if self.tab == Tab::Transition {
+        Margin {
+          left: 14.0,
+          right: 16.0,
+          top: 16.0,
+          bottom: 16.0,
+        }
+      } else {
+        Margin::symmetric(12.0, 8.0)
+      };
       bottom_panel
         .frame(
           egui::Frame::none()
             .fill(PANEL)
-            .inner_margin(Margin::symmetric(12.0, 8.0))
+            .inner_margin(margin)
             .stroke(Stroke::new(1.0_f32, LINE_SOFT)),
         )
         .show(ctx, |ui| self.bottom(ui));

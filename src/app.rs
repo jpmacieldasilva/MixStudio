@@ -1,6 +1,7 @@
 mod persistence;
 mod comparison;
 mod transition_workbench;
+mod transition_panel;
 mod levels_ui;
 mod harmony_ui;
 mod clip_fades;
@@ -65,6 +66,7 @@ pub struct App {
     samples:sample_ui::State, stem_volume_drag:Option<stem_volume::Drag>,
     persistence:persistence::Persistence,
     transition_audition:Option<transition_workbench::Audition>, transition_pre:u32, transition_post:u32, transition_repeat:bool,
+    trans_stems_open: bool, trans_l3_open: bool, trans_curves_open: bool,
     comparison:comparison::Comparison, active_loop:Option<(f64,f64)>,
     beat_check: Option<BeatCheckState>,
     section_state: Vec<u64>, select_sections: bool, section_range: Option<(usize, f64, f64)>, section_drag: Option<(usize, f64)>, section_copy: Option<crate::sections::SectionCopy>,
@@ -199,7 +201,7 @@ impl App {
             if let Ok(e) = crate::stems::session_info() { *ep.lock().unwrap() = e; }
             let _ = tx.send(Msg::Stems(j.path, r)); ctx.request_repaint(); }); }
         let persistence=persistence::Persistence::new(lib.recovery_dir(),&Mix::default(),demo.is_none());
-        let mut a = App { listen:None, samples:Default::default(), stem_volume_drag:None, persistence, transition_audition:None, transition_pre:2, transition_post:1, transition_repeat:true, comparison:Default::default(), active_loop:None, beat_check:None, section_state: vec![], select_sections: false, section_range: None, section_drag: None, section_copy: None, source_levels:HashMap::new(), mix: Mix::default(), store: HashMap::new(), out, ppb: 7.0, scroll: -4.0, tab: Tab::Playlist, top: 3,
+        let mut a = App { listen:None, samples:Default::default(), stem_volume_drag:None, persistence, transition_audition:None, transition_pre:2, transition_post:1, transition_repeat:true, trans_stems_open:false, trans_l3_open:false, trans_curves_open:false, comparison:Default::default(), active_loop:None, beat_check:None, section_state: vec![], select_sections: false, section_range: None, section_drag: None, section_copy: None, source_levels:HashMap::new(), mix: Mix::default(), store: HashMap::new(), out, ppb: 7.0, scroll: -4.0, tab: Tab::Playlist, top: 3,
             sel: None, sel_in: None, undo: vec![], redo: vec![], tx, rx, loading: 0, drag: None, loop_on: false, bars: 8, snapping: Snapping::Full, lock: false,
             file: None, status: String::new(), follow: true, grid_drag: None, tl_drag: None, scratch_win: false, scratch_play: None, tempo_drag: None, export_fmt: 0, ffmpeg: crate::export::has_ffmpeg(), auto_track: None, auto_param: 0, auto_solo: false, auto_drag: None, auto_rect: Rect::NOTHING, vzoom: false, tc_side: 0, tc_drag: None, fx_sel: None, fx_drag: None, fx_kind: crate::fx::FxKind::Reverb, fx_target: 4, fx_name: String::new(), fx_presets: crate::fx::load_presets(), live_fx: None, live_start: 0.0, live_last: None, stem_sel: None, stem_drag: false, dl_offer: None, tl_hover: None, bm_mode: BmMode::Grid, bm_drag: None, bm_pop: None, taps: vec![], stems: HashMap::new(), stem_prog: HashMap::new(), stem_err: HashMap::new(), stem_tx, dl_prog, ep, ao_mode: Default::default(), ao_curve: Default::default(), ao_keep_first: true,
             lib,
@@ -1341,19 +1343,16 @@ impl App {
             }
             let wave = Rect::from_min_max(pos2(cr.left() + 1.0, tr.bottom() + 1.0), pos2(cr.right() - 1.0, cr.bottom() - 2.0));
             let cps = an.peak_sr as f64 / PEAK_HOP as f64;
-            let third_h = (wave.height() / 3.0).max(2.0);
-            let band_centers = [
-                wave.bottom() - third_h * 0.5,
-                wave.bottom() - third_h * 1.5,
-                wave.bottom() - third_h * 2.5,
-            ];
+            let cy = wave.center().y;
+            let amp = ((cr.height() - title_h - 14.0) / 2.0).max(3.0);
             let paint_bands = |tp: &egui::Painter, px: f32, m: [u8; 3]| {
                 let f = |v: u8| v as f32 / 255.0;
-                let cols = [wave_low(), wave_mid(), wave_hi()];
-                for (k, &cy) in band_centers.iter().enumerate() {
-                    let a = (f(m[k]) * third_h * 0.48).min(third_h * 0.48).max(0.5);
-                    tp.line_segment([pos2(px + 0.5, cy - a), pos2(px + 0.5, cy + a)], Stroke::new(1.0_f32, cols[k]));
-                }
+                let lo = (f(m[0]) * amp).min(amp);
+                let mi = (f(m[1]) * amp * 0.65).min(amp * 0.85);
+                let hi = (f(m[2]) * amp * 0.5).min(amp * 0.6);
+                tp.line_segment([pos2(px + 0.5, cy - lo), pos2(px + 0.5, cy + lo)], Stroke::new(1.0_f32, wave_low()));
+                tp.line_segment([pos2(px + 0.5, cy - mi), pos2(px + 0.5, cy + mi)], Stroke::new(1.0_f32, wave_mid()));
+                tp.line_segment([pos2(px + 0.5, cy - hi), pos2(px + 0.5, cy + hi)], Stroke::new(1.0_f32, wave_hi()));
             };
             let mut overlap: Vec<(f64, f64, bool, usize)> = fragment_trans.iter().filter(|x| x.0 == ti || x.1 == ti).map(|x| (x.2, x.3, x.0 == ti, x.1)).collect();
             overlap.dedup_by(|a,b|a.0==b.0 && a.1==b.1 && a.2==b.2);
@@ -1397,7 +1396,8 @@ impl App {
                 }
                 px += wave_step;
             }
-            if !sample && self.sel_in.is_some() { for o in &overlap {
+            if !sample && self.sel_in.is_some() && self.should_draw_transition_overlap_curves() {
+                for o in &overlap {
                 if my_stems.is_some() && self.stems.contains_key(&self.mix.tracks[partner(o)].path) { continue; }
                 let preset = self.mix.tracks[o.3].trans.preset;
                 let (x0, x1) = (bx(o.0).max(vis.left()), bx(o.1).min(vis.right()));
@@ -1795,6 +1795,9 @@ impl App {
             self.sel = None;
             self.sel_in = Some(i);
             self.tab = Tab::Transition;
+            self.trans_stems_open = false;
+            self.trans_l3_open = false;
+            self.trans_curves_open = false;
         }
         else if let Some((ti, b, drag)) = clicked_clip {
             if drag>=10 {self.begin_sample_copy(ti,b,(drag-10) as usize);}
@@ -1883,8 +1886,13 @@ impl App {
         self.tl_hover = tl_hover;
         if let Some((ti, what, x, v)) = auto_act { if ti < self.mix.tracks.len() {
             match what {
-                100 => { self.auto_track = if self.auto_track == Some(ti) { None } else { Some(ti) };
+                100 => {
+                    self.auto_track = if self.auto_track == Some(ti) { None } else { Some(ti) };
                     if self.auto_track.is_some() && self.mix.tracks[ti].stem_view==1 {self.snapshot();self.mix.tracks[ti].stem_view=2;}
+                    if self.tab == Tab::Transition && self.auto_track.is_some() {
+                        self.trans_stems_open = true;
+                        self.trans_l3_open = false;
+                    }
                 }
                 110..=114 => self.auto_param = (what - 110) as usize,
                 115 => self.auto_solo = !self.auto_solo,
@@ -1910,6 +1918,10 @@ impl App {
             let sel = self.stem_sel.filter(|s| s.0 == ti);
             match what {
                 10..=12 => { let v = what - 10; self.snapshot(); self.mix.tracks[ti].stem_view = v; self.stem_sel = None;
+                    if v > 0 && self.tab == Tab::Transition {
+                        self.trans_stems_open = true;
+                        self.trans_l3_open = false;
+                    }
                     let p = self.mix.tracks[ti].path.clone();
                     if v > 0 && !self.stems.contains_key(&p) && !self.stem_prog.contains_key(&p) {
                         if crate::stems::model_path().exists() { self.request_stems(ti); self.status = "Separating stems…".into(); } else { self.dl_offer = Some(ti); } } }
@@ -3024,11 +3036,11 @@ mod section_ui_tests {
     }
     #[test]
     fn transition_controls_expose_source_ranges_and_listen_at_minimum_width() {
-        let (mut a,ctx,_rx,dir)=setup();let mut b=a.mix.tracks[0].clone();b.lane=1;b.start_beat=16.0;a.mix.tracks.push(b);a.tab=Tab::Transition;a.sel_in=Some(1);
+        let (mut a,ctx,_rx,dir)=setup();let mut b=a.mix.tracks[0].clone();b.lane=1;b.start_beat=16.0;a.mix.tracks.push(b);a.tab=Tab::Transition;a.sel_in=Some(1);a.trans_l3_open=true;
         let draw=|a:&mut App|ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(pos2(0.0,0.0),vec2(1000.0,640.0))),..Default::default()},|ctx|{egui::CentralPanel::default().show(ctx,|ui|a.transition_tab(ui));});
         draw(&mut a);let out=draw(&mut a);
         let text:Vec<_>=out.shapes.iter().filter_map(|s|if let egui::epaint::Shape::Text(t)=&s.shape {Some(t)}else{None}).collect();
-        for label in ["Play Transition","Protect","PRESET","BEATMATCH"] {
+        for label in ["Play Transition","Protect","OVERLAP","BEATMATCH"] {
             let t=text.iter().find(|t|t.galley.text().contains(label)).expect(label);
             assert!(t.pos.x>=0.0 && t.pos.x+t.galley.size().x<=1000.0 && t.pos.y+t.galley.size().y<=640.0,"essential transition control outside viewport");
         }
@@ -3037,7 +3049,7 @@ mod section_ui_tests {
 
     #[test]
     fn transition_harmony_explains_source_keys_and_preserves_the_project() {
-        let (mut a,ctx,_rx,dir)=setup();let mut b=a.mix.tracks[0].clone();b.key="9A".into();b.lane=1;b.start_beat=16.0;a.mix.tracks.push(b);a.mix.tracks[0].key="8A".into();a.tab=Tab::Transition;a.sel_in=Some(1);
+        let (mut a,ctx,_rx,dir)=setup();let mut b=a.mix.tracks[0].clone();b.key="9A".into();b.lane=1;b.start_beat=16.0;a.mix.tracks.push(b);a.mix.tracks[0].key="8A".into();a.tab=Tab::Transition;a.sel_in=Some(1);a.trans_l3_open=true;
         let before=serde_json::to_string(&a.mix).unwrap();
         let draw=|a:&mut App|ctx.run(egui::RawInput{screen_rect:Some(Rect::from_min_size(pos2(0.0,0.0),vec2(1000.0,640.0))),..Default::default()},|ctx| {egui::CentralPanel::default().show(ctx,|ui|a.transition_tab(ui));});
         draw(&mut a);let out=draw(&mut a);

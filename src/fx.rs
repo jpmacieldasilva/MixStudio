@@ -34,7 +34,9 @@ pub struct FxBlock {
 pub fn new_id() -> u64 {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
-    NEXT.try_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |v| Some(now.max(v.saturating_add(1)))).unwrap_or(0).saturating_add(1).max(now)
+    NEXT.fetch_update(std::sync::atomic::Ordering::Relaxed, std::sync::atomic::Ordering::Relaxed, |v| Some(now.max(v.saturating_add(1))))
+        .unwrap_or(now)
+        .max(now)
 }
 impl FxBlock {
     pub fn renew_id(&mut self) { self.id = new_id(); }
