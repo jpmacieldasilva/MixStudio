@@ -52,8 +52,10 @@ shot trans_l3 1440 900 _app-l3-1440.png
 shot trans_l1 1280 800 _app-l1-1280.png
 
 python3 - <<PY
-from PIL import Image
+from PIL import Image, PngImagePlugin
 import json, os, hashlib
+from datetime import datetime, timezone
+stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
 store = "$STORE"
 boards = "$BOARDS"
 manifest = {
@@ -80,7 +82,11 @@ for board, app, out, w, h in pairs:
     combo.paste(a, (0, 0))
     combo.paste(b, (w, 0))
     op = os.path.join(store, out)
-    combo.save(op)
+    info = PngImagePlugin.PngInfo()
+    info.add_text("mixstudio_git", "$GIT_SHA")
+    info.add_text("mixstudio_captured", stamp)
+    info.add_text("mixstudio_app_sha256", hashlib.sha256(b.tobytes()).hexdigest()[:16])
+    combo.save(op, pnginfo=info, compress_level=6)
     manifest[out] = {"size": combo.size, "bytes": os.path.getsize(op)}
     print(f"wrote {op} {combo.size}")
 
