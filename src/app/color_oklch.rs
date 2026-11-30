@@ -61,6 +61,11 @@ pub fn clip_body_fill(key: &str) -> C {
     oklch(0.20, 0.018, camelot_hue(key))
 }
 
+/// Clip body + ~4% white lift (overlap only, under the waveform bands).
+pub fn clip_body_overlap_highlight(key: &str) -> C {
+    oklch(0.208, 0.018, camelot_hue(key))
+}
+
 pub fn clip_header_fill(key: &str) -> C {
     oklch(0.26, 0.03, camelot_hue(key))
 }

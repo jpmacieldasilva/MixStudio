@@ -15,7 +15,10 @@ mod color_oklch;
 mod shell;
 mod studio_nav;
 pub(crate) use theme::*;
-use color_oklch::{camelot_hue, clip_body_fill, clip_header_fill, key_badge_fill, key_badge_text, oklch, wave_hi, wave_low, wave_mid};
+use color_oklch::{
+    camelot_hue, clip_body_fill, clip_body_overlap_highlight, clip_header_fill, key_badge_fill,
+    key_badge_text, oklch, wave_hi, wave_low, wave_mid,
+};
 use crate::analysis::{self, Analysis, Audio, PEAK_HOP};
 use crate::engine::{self, Cmd, Shared, Snap};
 use crate::model::{Mix, Preset, StemMode, Track};
@@ -1495,7 +1498,7 @@ impl App {
                         tp.rect_filled(
                             Rect::from_min_max(pos2(x0, wave.top()), pos2(x1, wave.bottom())),
                             0.0,
-                            C::from_rgba_unmultiplied(255, 255, 255, 10),
+                            clip_body_overlap_highlight(&t.key),
                         );
                     }
                 }
@@ -1528,6 +1531,7 @@ impl App {
                 };
             let mut band_top = [Vec::<egui::Pos2>::new(), Vec::new(), Vec::new()];
             let mut band_bot = [Vec::<egui::Pos2>::new(), Vec::new(), Vec::new()];
+            // Arrangement waveform: peaks only — never scaled by volume/low/mid/high automation or transition gain.
             let mut push_band_samples = |x: f32, peak_i: usize| {
                 if peak_i >= an.peaks.len() {
                     return;
@@ -1593,14 +1597,15 @@ impl App {
                             for k in 0..4 {
                                 let ly = wave.top() + lh * (k as f32 + 0.5);
                                 let g = engine::stem_gain(modes[k], prog, o.2);
+                                let stem_vis = if self.top == 3 { 1.0 } else { g };
                                 tp.line_segment(
                                     [pos2(px + 0.5, ly - lh * 0.47), pos2(px + 0.5, ly + lh * 0.47)],
-                                    Stroke::new(1.0_f32, tsc(k).gamma_multiply(0.08 + 0.12 * g)),
+                                    Stroke::new(1.0_f32, tsc(k).gamma_multiply(0.08 + 0.12 * stem_vis)),
                                 );
                                 let a = (f(sm[k]) * lh * 0.47).max(0.5);
                                 tp.line_segment(
                                     [pos2(px + 0.5, ly - a), pos2(px + 0.5, ly + a)],
-                                    Stroke::new(1.0_f32, tsc(k).gamma_multiply(0.3 + 0.7 * g)),
+                                    Stroke::new(1.0_f32, tsc(k).gamma_multiply(0.3 + 0.7 * stem_vis)),
                                 );
                             }
                         } else if let Some(stm) = my_stems {
@@ -1759,7 +1764,8 @@ impl App {
                 let v_of = |k: usize, y: f32| if k == 0 { ((wave.bottom() - y) / h).clamp(0.0, 1.0) } else { ((wave.center().y - y) / (h / 2.0)).clamp(-1.0, 1.0) };
                 let cols = [C::from_rgb(255, 255, 255), C::from_rgb(80, 120, 255), C::from_rgb(80, 220, 120), C::from_rgb(240, 240, 140), C::from_rgb(255, 130, 60)];
                 let trans_curve = trans_pair.is_some();
-                if !(self.tab == Tab::Transition && trans_curve) {
+                // Arrangement: automation is lines on top of the clip waveform, not a dimming wash.
+                if self.top != 3 && !(self.tab == Tab::Transition && trans_curve) {
                     tp.rect_filled(wave, 0.0, C::from_rgba_unmultiplied(0, 0, 0, 70));
                 }
                 for k in 0..5 {
