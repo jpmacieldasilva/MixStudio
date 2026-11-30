@@ -1464,6 +1464,32 @@ impl App {
                 tp.line_segment([pos2(px + 0.5, cy - mi), pos2(px + 0.5, cy + mi)], Stroke::new(1.0_f32, wave_mid()));
                 tp.line_segment([pos2(px + 0.5, cy - hi), pos2(px + 0.5, cy + hi)], Stroke::new(1.0_f32, wave_hi()));
             };
+            let paint_band_fill =
+                |tp: &egui::Painter, top: &[egui::Pos2], bot: &[egui::Pos2], col: C| {
+                    if top.len() < 2 {
+                        return;
+                    }
+                    let mut pts = top.to_vec();
+                    pts.extend(bot.iter().rev().copied());
+                    tp.add(egui::Shape::Path(egui::epaint::PathShape {
+                        points: pts,
+                        closed: true,
+                        fill: col,
+                        stroke: egui::epaint::PathStroke::NONE,
+                    }));
+                };
+            let mut band_top = [Vec::<egui::Pos2>::new(), Vec::new(), Vec::new()];
+            let mut band_bot = [Vec::<egui::Pos2>::new(), Vec::new(), Vec::new()];
+            let mut push_band_samples = |x: f32, m: [u8; 3]| {
+                let f = |v: u8| v as f32 / 255.0;
+                let scales = [1.0_f32, 0.65, 0.5];
+                let clamps = [amp, amp * 0.85, amp * 0.6];
+                for k in 0..3 {
+                    let a = (f(m[k]) * amp * scales[k]).min(clamps[k]);
+                    band_top[k].push(pos2(x, cy - a));
+                    band_bot[k].push(pos2(x, cy + a));
+                }
+            };
             let mut overlap: Vec<(f64, f64, bool, usize)> = fragment_trans.iter().filter(|x| x.0 == ti || x.1 == ti).map(|x| (x.2, x.3, x.0 == ti, x.1)).collect();
             overlap.dedup_by(|a,b|a.0==b.0 && a.1==b.1 && a.2==b.2);
             let partner = |o: &(f64, f64, bool, usize)| -> usize { if o.2 { o.3 } else { fragment_trans.iter().find(|x| x.1 == ti).map(|x| x.0).unwrap_or(ti) } };
@@ -1547,14 +1573,23 @@ impl App {
                                     Stroke::new(1.0_f32, if muted { C::from_rgba_unmultiplied(150, 150, 150, 60) } else { col }),
                                 );
                             }
+                        } else if overlay_bands {
+                            push_band_samples(px + wave_step * 0.5, m);
                         } else {
                             paint_bands(&tp, px, m);
                         }
+                    } else if overlay_bands {
+                        push_band_samples(px + wave_step * 0.5, m);
                     } else {
                         paint_bands(&tp, px, m);
                     }
                 }
                 px += wave_step;
+            }
+            if overlay_bands && t.stem_view == 0 {
+                paint_band_fill(&tp, &band_top[0], &band_bot[0], wave_low());
+                paint_band_fill(&tp, &band_top[1], &band_bot[1], wave_mid());
+                paint_band_fill(&tp, &band_top[2], &band_bot[2], wave_hi());
             }
             if !sample && self.sel_in.is_some() && self.should_draw_transition_overlap_curves() {
                 for o in &overlap {

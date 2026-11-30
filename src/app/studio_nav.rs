@@ -75,9 +75,11 @@ impl App {
                 self.lib_q.clear();
             }
         });
+        let ref_key = self.lib_ref().map(|(_, k, _)| k.clone()).unwrap_or_else(|| "8B".into());
         ui.horizontal(|ui| {
-            let ref_key = self.lib_ref().map(|(_, k, _)| k.clone()).unwrap_or_else(|| "8B".into());
             toggle_button(ui, &mut self.lib_key, &format!("Compatible with {ref_key}"));
+        });
+        ui.horizontal(|ui| {
             toggle_button(ui, &mut self.lib_bpm, "BPM ±6%");
             if self.lib_bpm && self.lib_pct < 5.9 {
                 self.lib_pct = 6.0;
@@ -110,6 +112,8 @@ impl App {
                     );
                     return;
                 }
+                let demo_dedupe = std::env::var("MIXSTUDIO_DEMO_TAB").is_ok() || self.demo_shell_pinned;
+                let mut seen_paths = std::collections::HashSet::new();
                 let rows: Vec<(usize, String, String, String, Option<f64>, Option<String>)> = self
                     .lib_view
                     .iter()
@@ -124,6 +128,13 @@ impl App {
                                 e.key.clone(),
                             )
                         })
+                    })
+                    .filter(|(_, path, ..)| {
+                        if demo_dedupe {
+                            seen_paths.insert(path.clone())
+                        } else {
+                            true
+                        }
                     })
                     .collect();
                 for (idx, path, title, artist, bpm, key) in rows {

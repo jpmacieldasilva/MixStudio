@@ -242,8 +242,8 @@ impl App {
         Margin {
           left: 14.0,
           right: 16.0,
-          top: 6.0,
-          bottom: 4.0,
+          top: 0.0,
+          bottom: 0.0,
         }
       } else {
         Margin::symmetric(12.0, 8.0)

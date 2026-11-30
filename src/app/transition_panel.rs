@@ -280,8 +280,9 @@ impl App {
     }
 
     fn transition_compact_bar(&mut self, ui: &mut egui::Ui, i: usize, _o: usize, s: f64, e: f64, editable: bool) {
-        ui.set_min_height(40.0);
+        ui.set_height(40.0);
         ui.horizontal(|ui| {
+            ui.spacing_mut().item_spacing.x = 6.0;
             let preset = self.mix.tracks[i].trans.preset;
             egui::ComboBox::from_id_salt("tp_preset_menu")
                 .width(120.0)
@@ -361,55 +362,69 @@ impl App {
         });
     }
 
+    fn transition_stem_mode_row(
+        &mut self,
+        ui: &mut egui::Ui,
+        k: usize,
+        editable: bool,
+        stems: &mut [StemMode; 4],
+    ) {
+        ui.label(egui::RichText::new(STEM_N[k]).size(16.0).color(TXT));
+        let mode = stems[k];
+        egui::Frame::none()
+            .fill(CTRL_FILL)
+            .rounding(6.0)
+            .inner_margin(egui::Margin::symmetric(2.0, 1.0))
+            .show(ui, |ui| {
+                ui.set_height(30.0);
+                ui.horizontal(|ui| {
+                    ui.spacing_mut().item_spacing.x = 2.0;
+                    for m in StemMode::ALL {
+                        if theme::seg_button(ui, m.name(), mode == m).clicked() && editable && mode != m {
+                            self.snapshot();
+                            stems[k] = m;
+                        }
+                    }
+                });
+            });
+    }
+
     fn transition_stems_grid(&mut self, ui: &mut egui::Ui, i: usize, editable: bool, stems_ready: bool) {
+        let mut stems = self.mix.tracks[i].trans.stems;
         ui.horizontal_top(|ui| {
+            ui.spacing_mut().item_spacing.x = 10.0;
             ui.vertical(|ui| {
                 ui.set_width(120.0);
                 ui.label(egui::RichText::new("Stems").size(11.0).color(MUTED).strong());
                 if stems_ready {
                     ui.label(egui::RichText::new("Ready").size(11.0).color(OK));
                 }
+                ui.add_space(4.0);
+                for k in 0..4 {
+                    ui.horizontal(|ui| {
+                        let (dot, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                        ui.painter().circle_filled(dot.center(), 3.5, STEM[k]);
+                        ui.label(egui::RichText::new(STEM_N[k]).size(12.0).color(DIM));
+                    });
+                    ui.add_space(2.0);
+                }
             });
-            ui.add_space(8.0);
-            let order = [(0, 2), (1, 3)];
-            let mut stems = self.mix.tracks[i].trans.stems;
-            ui.columns(2, |cols| {
-                for (col, (a, b)) in cols.iter_mut().zip(order) {
-                    col.vertical(|ui| {
-                        for &k in &[a, b] {
-                            ui.horizontal(|ui| {
-                                let (dot, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
-                                ui.painter().circle_filled(dot.center(), 3.0, STEM[k]);
-                                ui.label(egui::RichText::new(STEM_N[k]).size(12.0).color(DIM));
-                            });
-                            ui.add_space(2.0);
-                            egui::Frame::none()
-                                .fill(CTRL_FILL)
-                                .rounding(6.0)
-                                .inner_margin(egui::Margin::symmetric(2.0, 1.0))
-                                .show(ui, |ui| {
-                                    ui.set_min_height(30.0);
-                                    ui.horizontal(|ui| {
-                                        for mode in StemMode::ALL {
-                                            if theme::seg_button(ui, mode.name(), stems[k] == mode).clicked()
-                                                && editable
-                                                && stems[k] != mode
-                                            {
-                                                self.snapshot();
-                                                stems[k] = mode;
-                                            }
-                                        }
-                                    });
-                                });
-                            ui.add_space(6.0);
+            let col_w = ((ui.available_width() - 10.0) / 2.0).max(120.0);
+            ui.horizontal(|ui| {
+                ui.spacing_mut().item_spacing.x = 10.0;
+                for pair in [0usize, 2] {
+                    ui.allocate_ui_with_layout(vec2(col_w, 102.0), egui::Layout::top_down(egui::Align::LEFT), |col| {
+                        col.spacing_mut().item_spacing.y = 10.0;
+                        for &k in &[pair, pair + 1] {
+                            self.transition_stem_mode_row(col, k, editable, &mut stems);
                         }
                     });
                 }
             });
-            if stems != self.mix.tracks[i].trans.stems {
-                self.mix.tracks[i].trans.stems = stems;
-            }
         });
+        if stems != self.mix.tracks[i].trans.stems {
+            self.mix.tracks[i].trans.stems = stems;
+        }
     }
 
     pub(super) fn transition_tab_panel(&mut self, ui: &mut egui::Ui) {
@@ -428,9 +443,25 @@ impl App {
         self.sel_in = Some(i);
         let editable = !self.lock && !self.mix.tracks[i].trans.locked;
         let stems_ready = [o, i].iter().all(|ti| self.stems.contains_key(&self.mix.tracks[*ti].path));
+        let panel_h = if self.trans_l3_open {
+            H_L3
+        } else if self.trans_stems_open {
+            H_L2
+        } else {
+            H_L1
+        };
+        ui.set_min_height(panel_h);
 
+        egui::Frame::none()
+            .inner_margin(egui::Margin {
+                left: 0.0,
+                right: 0.0,
+                top: 12.0,
+                bottom: 12.0,
+            })
+            .show(ui, |ui| {
         ui.vertical(|ui| {
-            ui.spacing_mut().item_spacing.y = 6.0;
+            ui.spacing_mut().item_spacing.y = 10.0;
             if self.trans_l3_open {
                 ui.horizontal(|ui| {
                     self.transition_track_header(ui, &transitions, o, i, s, e, true, choice);
@@ -522,9 +553,8 @@ impl App {
                 let preset = self.mix.tracks[i].trans.preset;
                 let play_w = 152.0;
                 self.transition_l1_keyline(ui, o, i);
-                ui.add_space(4.0);
                 ui.horizontal(|ui| {
-                    ui.set_height(50.0);
+                    ui.set_height(44.0);
                     let strip_w = (ui.available_width() - play_w - 6.0).max(200.0);
                     ui.scope(|ui| {
                         ui.set_width(strip_w);
@@ -557,7 +587,6 @@ impl App {
                         }
                     });
                 });
-                ui.add_space(4.0);
                 ui.horizontal(|ui| {
                     ui.set_height(30.0);
                     let bars = ((e - s) / 4.0).round() as u32;
@@ -616,10 +645,11 @@ impl App {
                 });
             }
         });
-        TRANSITION_PANEL_MEASURED_H.store((ui.min_rect().height() * 10.0) as u32, Ordering::Relaxed);
         if self.trans_curves_open && self.trans_l3_open {
             self.trans_curves_ui(ui, i);
         }
+        });
+        TRANSITION_PANEL_MEASURED_H.store((ui.min_rect().height() * 10.0) as u32, Ordering::Relaxed);
         self.mix.sync_transition(i);
     }
 
