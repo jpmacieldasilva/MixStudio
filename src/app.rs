@@ -851,6 +851,54 @@ impl App {
             }
             ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
+                if let Some(ti) = self.sel.or(self.sel_in).filter(|&i| i < self.mix.tracks.len()) {
+                    let sv = self.mix.tracks[ti].stem_view;
+                    let auto_on = self.auto_track == Some(ti);
+                    if theme::seg_button(ui, "A", auto_on)
+                        .on_hover_text("Automation on this clip")
+                        .clicked()
+                    {
+                        self.auto_track = if auto_on { None } else { Some(ti) };
+                        if self.auto_track.is_some() && self.mix.tracks[ti].stem_view == 1 {
+                            self.snapshot();
+                            self.mix.tracks[ti].stem_view = 2;
+                        }
+                        if self.tab == Tab::Transition && self.auto_track.is_some() {
+                            self.trans_stems_open = true;
+                            self.trans_l3_open = false;
+                        }
+                    }
+                    for (v, lab) in [(0u8, "1"), (1, "2"), (2, "4")] {
+                        if theme::seg_button(ui, lab, sv == v)
+                            .on_hover_text(match v {
+                                0 => "Full track waveform",
+                                1 => "2 stems",
+                                _ => "4 stems",
+                            })
+                            .clicked()
+                        {
+                            self.snapshot();
+                            self.mix.tracks[ti].stem_view = v;
+                            self.stem_sel = None;
+                            if v > 0 && self.tab == Tab::Transition {
+                                self.trans_stems_open = true;
+                                self.trans_l3_open = false;
+                            }
+                            let p = self.mix.tracks[ti].path.clone();
+                            if v > 0 && !self.stems.contains_key(&p) && !self.stem_prog.contains_key(&p) {
+                                if crate::stems::model_path().exists() {
+                                    self.request_stems(ti);
+                                    self.status = "Separating stems…".into();
+                                } else {
+                                    self.dl_offer = Some(ti);
+                                }
+                            }
+                        }
+                    }
+                    ui.add_space(6.0);
+                    ui.separator();
+                    ui.add_space(6.0);
+                }
                 ui.add_space(10.0);
                 if ui
                     .add(
@@ -1096,6 +1144,9 @@ impl App {
             "trans_l3_open": self.trans_l3_open,
             "trans_curves_open": self.trans_curves_open,
             "inspector_h": self.transition_inspector_height(),
+            "inspector_h_l1": 164.0,
+            "inspector_h_l2": 184.0,
+            "inspector_h_l3": 236.0,
             "transition_panel_draws": transition_panel::transition_panel_draw_count(),
             "demo_shell_pinned": self.demo_shell_pinned,
             "library_side_tab": self.library_ui.side_tab,
@@ -1425,6 +1476,7 @@ impl App {
             overlap.dedup_by(|a,b|a.0==b.0 && a.1==b.1 && a.2==b.2);
             let partner = |o: &(f64, f64, bool, usize)| -> usize { if o.2 { o.3 } else { fragment_trans.iter().find(|x| x.1 == ti).map(|x| x.0).unwrap_or(ti) } };
             let my_stems = self.stems.get(&t.path);
+            let overlay_bands = self.tab == Tab::Transition && !self.trans_l3_open;
             let tstyle = self.mix.trans_stem_style; let tsc = |k: usize| { let c = STEM[k]; match tstyle { 1 => C::from_rgb(c.r() / 2 + 40, c.g() / 2 + 40, c.b() / 2 + 40), 2 => C::from_rgb(255 - c.r(), 255 - c.g(), 255 - c.b()), _ => c } };
             let grid = t.grid();
             let wave_step = if ppb < 12.0 { 2.0_f32 } else if ppb < 24.0 { 1.5_f32 } else { 1.0_f32 };
@@ -1437,7 +1489,7 @@ impl App {
                     let mut m = [0u8; 3]; for c in c0..c1.min(an.peaks.len() as i64) { let v = an.peaks[c as usize]; for k in 0..3 { m[k] = m[k].max(v[k]); } }
                     let ov = if sample { None } else { overlap.iter().find(|o| bb0 >= o.0 && bb0 <= o.1).filter(|o| my_stems.is_some() && self.stems.contains_key(&self.mix.tracks[partner(o)].path)) };
                     let f = |v: u8| v as f32 / 255.0;
-                    if t.stem_view > 0 {
+                    if t.stem_view > 0 && !overlay_bands {
                         if let (Some(o), Some(stm)) = (ov, my_stems) {
                             // real stem lanes inside the transition
                             let lh = wave.height() / 4.0;
@@ -1562,9 +1614,6 @@ impl App {
                         }
                     }
                 }
-                for o in &overlap { let x1 = bx(o.1).min(cr.right());
-                    for k in 0..4 { let r = Rect::from_min_size(pos2(x1 - 9.0 * (4 - k) as f32 - 3.0, cr.bottom() - 16.0), vec2(7.0, 6.0));
-                        tp.rect_filled(r, 1.5, STEM[k].gamma_multiply(0.7)); } }
             }
             let border = if selected {
                 Stroke::new(2.0_f32, FOCUS)
@@ -1594,30 +1643,6 @@ impl App {
                 else if resp.clicked() { clicked_clip = Some((ti, xb(pp.x), 0)); }
             }
             if resp.hovered() { if let Some(hp) = ui.input(|i| i.pointer.hover_pos()) { tl_hover = Some((ti, xb(hp.x))); } }
-            if !sample {
-                let views = [(0u8, "1"), (1, "2"), (2, "4")];
-                for (n, (v, lab)) in views.iter().enumerate() {
-                    let r = Rect::from_min_size(pos2(cr.right() - 4.0 - 16.0 * (3 - n) as f32, tr.top() + 1.5), vec2(14.0, title_h - 3.0));
-                    if r.left() < vis.left() + 60.0 || r.right() > vis.right() { continue; }
-                    let on = t.stem_view == *v;
-                    tp.rect_filled(r, 2.0, if on { FOCUS_SOFT } else { C::from_rgba_unmultiplied(0, 0, 0, 90) });
-                    tp.text(r.center(), Align2::CENTER_CENTER, *lab, FontId::proportional(8.5), if on { TXT } else { TXT });
-                    let rr = ui.interact(r, ui.id().with(("sv", ti, n)), Sense::click());
-                    if rr.clicked() { stem_act = Some((ti, 10 + *v, 0, 0.0)); }
-                    rr.on_hover_text(match v { 0 => "Show the full track", 1 => "Show 2 stems: instrumental / vocals", _ => "Show 4 stems: drums / bass / melody / vocals" });
-                }
-            }
-            if !sample {
-                let r = Rect::from_min_size(pos2(cr.right() - 4.0 - 16.0 * 4.0 - 4.0, tr.top() + 1.5), vec2(14.0, title_h - 3.0));
-                if r.left() > vis.left() + 60.0 && r.right() < vis.right() {
-                    let on = self.auto_track == Some(ti);
-                    tp.rect_filled(r, 2.0, if on { C::from_rgb(255, 120, 60) } else { C::from_rgba_unmultiplied(0, 0, 0, 90) });
-                    tp.text(r.center(), Align2::CENTER_CENTER, "A", FontId::proportional(8.5), if on { C::BLACK } else { TXT });
-                    let rr = ui.interact(r, ui.id().with(("autob", ti)), Sense::click());
-                    if rr.clicked() { auto_act = Some((ti, 100, 0.0, 0.0)); }
-                    rr.on_hover_text("Automation: full-track view edits volume/EQ/filter; stem view edits each stem volume. Z enlarges the decks.");
-                }
-            }
             let trans_pair = if self.tab == Tab::Transition && self.trans_stems_open {
                 self.sel_in.and_then(|inc| self.mix.logical_transitions().iter().find(|x| x.1 == inc).map(|x| (x.0, inc)))
             } else {

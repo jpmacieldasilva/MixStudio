@@ -1,6 +1,7 @@
 //! Three-level transition inspector (boards 01–04).
 
 use super::*;
+use super::color_oklch::oklch;
 use eframe::egui::{self, vec2};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -13,6 +14,9 @@ pub(super) fn transition_panel_draw_count() -> u64 {
 const H_L1: f32 = 164.0;
 const H_L2: f32 = 184.0;
 const H_L3: f32 = 236.0;
+fn preset_seg_on() -> C {
+    oklch(0.32, 0.02, 255.0)
+}
 
 impl App {
     pub(super) fn transition_inspector_height(&self) -> f32 {
@@ -114,8 +118,8 @@ impl App {
                     for p in Preset::ALL {
                         let on = current == p;
                         let r = ui.add(
-                            egui::Button::new(egui::RichText::new(p.name()).size(13.0).color(if on { TXT } else { DIM }))
-                                .fill(if on { SEG_INNER } else { C::TRANSPARENT })
+                            egui::Button::new(egui::RichText::new(p.name()).size(14.0).color(if on { TXT } else { DIM }))
+                                .fill(if on { preset_seg_on() } else { C::TRANSPARENT })
                                 .stroke(Stroke::NONE)
                                 .min_size(vec2(0.0, 44.0)),
                         );
@@ -137,9 +141,9 @@ impl App {
                 if ui
                     .add(
                         egui::Button::new(egui::RichText::new(format!("{b}")).size(12.0).color(if on { TXT } else { DIM }))
-                            .fill(if on { SEG_INNER } else { C::TRANSPARENT })
+                            .fill(if on { preset_seg_on() } else { C::TRANSPARENT })
                             .stroke(if on { Stroke::new(1.0, LINE_SOFT) } else { Stroke::NONE })
-                            .min_size(vec2(28.0, 22.0)),
+                            .min_size(vec2(32.0, 30.0)),
                     )
                     .clicked()
                     && editable
@@ -386,25 +390,29 @@ impl App {
             self.stop_transition_audition();
         }
         self.sel_in = Some(i);
-        self.library_ui.side_tab = 1;
         let editable = !self.lock && !self.mix.tracks[i].trans.locked;
         let stems_ready = [o, i].iter().all(|ti| self.stems.contains_key(&self.mix.tracks[*ti].path));
 
         ui.vertical(|ui| {
             ui.spacing_mut().item_spacing.y = 6.0;
-            ui.horizontal(|ui| {
-                self.transition_track_header(ui, &transitions, o, i, s, e, self.trans_l3_open, choice);
-                if self.paint_chevron(ui, !self.trans_l3_open).clicked() {
-                    self.trans_l3_open = !self.trans_l3_open;
-                    if self.trans_l3_open {
-                        self.trans_stems_open = false;
-                        self.trans_curves_open = true;
+            if self.trans_l3_open {
+                ui.horizontal(|ui| {
+                    self.transition_track_header(ui, &transitions, o, i, s, e, true, choice);
+                    if self.paint_chevron(ui, !self.trans_l3_open).clicked() {
+                        self.trans_l3_open = false;
+                        self.trans_curves_open = false;
                     }
-                }
-            });
-
-            if self.trans_l3_open || self.trans_stems_open {
-                self.transition_compact_bar(ui, i, o, s, e, editable);
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.transition_audition.is_some() {
+                            if ui.button("Stop").clicked() {
+                                self.stop_transition_audition();
+                            }
+                        }
+                        if self.play_transition_button(ui, false).clicked() {
+                            self.start_transition_audition(i, 3, self.transition_repeat);
+                        }
+                    });
+                });
             }
 
             if self.trans_l3_open {
@@ -467,18 +475,21 @@ impl App {
             } else {
                 let preset = self.mix.tracks[i].trans.preset;
                 ui.horizontal_top(|ui| {
-                    if let Some(p) = self.preset_segmented_pick(ui, preset, editable) {
-                        self.snapshot();
-                        let t = &mut self.mix.tracks[i].trans;
-                        t.preset = p;
-                        t.stems = match p {
-                            Preset::BassSwap => {
-                                [StemMode::Crossfade, StemMode::Swap, StemMode::Crossfade, StemMode::Crossfade]
-                            }
-                            Preset::EchoOut => [StemMode::Swap; 4],
-                            _ => [StemMode::Crossfade; 4],
-                        };
-                    }
+                    ui.scope(|ui| {
+                        ui.set_min_height(44.0);
+                        if let Some(p) = self.preset_segmented_pick(ui, preset, editable) {
+                            self.snapshot();
+                            let t = &mut self.mix.tracks[i].trans;
+                            t.preset = p;
+                            t.stems = match p {
+                                Preset::BassSwap => {
+                                    [StemMode::Crossfade, StemMode::Swap, StemMode::Crossfade, StemMode::Crossfade]
+                                }
+                                Preset::EchoOut => [StemMode::Swap; 4],
+                                _ => [StemMode::Crossfade; 4],
+                            };
+                        }
+                    });
                     ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                         if self.transition_audition.is_some() {
                             if ui.button("Stop").clicked() {
@@ -490,7 +501,7 @@ impl App {
                         }
                     });
                 });
-                ui.set_min_height(28.0);
+                ui.set_min_height(30.0);
                 ui.horizontal(|ui| {
                     let bars = ((e - s) / 4.0).round() as u32;
                     if let Some(b) = self.length_segmented_pick(ui, bars, !self.arrangement_locked()) {
@@ -501,7 +512,7 @@ impl App {
                     let mut ratio = self.mix.tracks[i].trans.ratio;
                     ui.label(egui::RichText::new("Beat ratio").size(12.0).color(DIM));
                     egui::ComboBox::from_id_salt("tp_ratio_l1")
-                        .width(108.0)
+                        .width(120.0)
                         .selected_text(self.beat_ratio_label(i, ratio))
                         .show_ui(ui, |ui| {
                             for (k, (name, _)) in crate::model::RATIOS.iter().enumerate() {
@@ -524,24 +535,33 @@ impl App {
                     {
                         self.request_beat_check(i, ui.ctx(), true);
                     }
-                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
-                        let stems_btn = ui.add(egui::Button::new(egui::RichText::new("Stems").size(12.0)).frame(false));
-                        if stems_btn.clicked() {
-                            self.trans_stems_open = true;
-                        }
-                        ui.horizontal(|ui| {
+                    let stems_row = ui
+                        .horizontal(|ui| {
+                            ui.label(egui::RichText::new("Stems").size(12.0).color(TXT));
                             for k in 0..4 {
-                                let (rect, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
+                                let (rect, _) = ui.allocate_exact_size(vec2(7.0, 7.0), Sense::hover());
                                 ui.painter().circle_filled(rect.center(), 3.0, STEM[k]);
                             }
-                            let (r, _) = ui.allocate_exact_size(vec2(10.0, 10.0), Sense::hover());
+                            let (r, _) = ui.allocate_exact_size(vec2(8.0, 8.0), Sense::hover());
                             let c = r.center();
                             ui.painter().add(egui::Shape::convex_polygon(
                                 vec![pos2(c.x - 3.0, c.y - 1.0), pos2(c.x + 3.0, c.y - 1.0), pos2(c.x, c.y + 2.5)],
                                 DIM,
                                 Stroke::NONE,
                             ));
-                        });
+                        })
+                        .response;
+                    if stems_row.clicked() {
+                        self.trans_stems_open = true;
+                        self.trans_l3_open = false;
+                    }
+                    stems_row.on_hover_text("Open stem mix (level 2)");
+                    ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                        if self.paint_chevron(ui, false).on_hover_text("Level 3 detail").clicked() {
+                            self.trans_l3_open = true;
+                            self.trans_stems_open = false;
+                            self.trans_curves_open = true;
+                        }
                     });
                 });
             }

@@ -30,7 +30,7 @@ impl App {
     }
 
     fn studio_sidebar_arrange(&mut self, ui: &mut egui::Ui) {
-        if matches!(self.tab, Tab::Transition | Tab::Playlist) {
+        if self.tab == Tab::Playlist {
             self.library_ui.side_tab = 1;
         }
         let tab = self.library_ui.side_tab;
