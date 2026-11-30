@@ -65,12 +65,25 @@ for board, app, out, w, h in pairs:
 # Level-1 inspector crop: panel only (above 56px transport), not transport chrome.
 l1 = Image.open(os.path.join(store, "_app-l1-1440.png"))
 iw, ih = l1.size
-panel_h = 164
-transport_h = 56
-y0 = ih - transport_h - panel_h
-y1 = ih - transport_h
+# Detect transition panel (above transport) by Play button blue (#0a84ff)
+def panel_bounds(im):
+    w, h = im.size
+    ys = []
+    for y in range(h - 300, h - 40):
+        for x in range(300, w):
+            r, g, b = im.getpixel((x, y))
+            if b > 230 and 110 < g < 170 and r < 50:
+                ys.append(y)
+                break
+    if not ys:
+        return h - 56 - 164, h - 56
+    y1 = max(ys) + 36
+    y0 = y1 - 164
+    return max(0, y0), min(h, y1)
+
+y0, y1 = panel_bounds(l1)
 cx = (280 + iw - 8) // 2
-half = panel_h // 2
+half = (y1 - y0) // 2
 crop_sq = l1.crop((cx - half, y0, cx + half, y1))
 out1 = os.path.join(store, "mixstudio-crop-nivel1.png")
 crop_sq.save(out1)
